@@ -176,33 +176,55 @@ and many lessons survive a refactor. Stale lessons are shown with their label. A
 
 Input: `{repo, path, line_ranges?}` from a Read or Edit. Output: at most N pointer lines.
 
+**Seeding rule (measured, see `docs/decisions.md`).** Seed from the touched line ranges, never from a whole file.
+All 165 symbols of click's `core.py` reach 63% of the repo within 2 hops. An Edit always has a range. A Read with no
+range gets 0-hop lessons only: lessons anchored in that file.
+
+**Direction-consistent paths (measured).** An undirected `*1..2` pattern mostly finds *siblings*, symbols that
+happen to share a callee such as a common `fail()` helper. On click's 8 highest-degree symbols it reached 483
+symbols, against 101 for direction-consistent paths. The query follows calls one way: callers of callers, and
+callees of callees.
+
 ```cypher
-// Seeds: symbols in the file, narrowed to the touched lines if given
+// Seeds: symbols overlapping the touched lines
 MATCH (:File {repo: $repo, path: $path})-[:DEFINES]->(s:Symbol)
-WHERE $ranges IS NULL OR any(r IN $ranges WHERE s.start_line <= r[1] AND s.end_line >= r[0])
-WITH collect(s) AS seeds
-UNWIND seeds AS s
-// Neighbourhood: 0..2 hops over proven structural edges, both directions
-MATCH p = (s)-[:CALLS|EXTENDS|OWNS*0..2]-(t:Symbol)
-WHERE all(e IN relationships(p) WHERE coalesce(e.confidence, 1.0) >= 0.9)
-WITH t, min(length(p)) AS hops
+WHERE any(r IN $ranges WHERE s.start_line <= r[1] AND s.end_line >= r[0])
+// Neighbourhood: the seed itself, plus 1..2 hops one way up or one way down, over proven calls only
+CALL {
+  WITH s RETURN s AS t, 0 AS hops
+  UNION
+  WITH s MATCH p = (s)-[:CALLS*1..2]->(t:Symbol)
+  WHERE all(e IN relationships(p) WHERE e.confidence >= 0.9) RETURN t, length(p) AS hops
+  UNION
+  WITH s MATCH p = (s)<-[:CALLS*1..2]-(t:Symbol)
+  WHERE all(e IN relationships(p) WHERE e.confidence >= 0.9) RETURN t, length(p) AS hops
+}
+WITH t, min(hops) AS hops
 MATCH (t)<-[:ON]-(a:Anchor)<-[:ANCHORED]-(l:Lesson {state: 'active'})
-WITH l, a, t, hops, COUNT { (t)-[:CALLS]-() } AS degree
-RETURN l.id, l.text, l.kind, t.fqn AS via, hops,
-       (0.5 ^ hops) / log(2.0 + degree) AS score,
+// Degree = distinct neighbour symbols. CALLS is one edge per call site, so counting edges overstates it.
+OPTIONAL MATCH (t)-[:CALLS]-(nb:Symbol)
+WITH l, a, t, hops, count(DISTINCT nb) AS degree
+RETURN l.id AS id, l.text AS text, l.kind AS kind, t.fqn AS via, hops,
+       CASE WHEN hops = 0 THEN 1.0 ELSE (0.5 ^ hops) / log(2.0 + degree) END AS score,
        CASE WHEN t.body_hash <> a.body_hash_at_write THEN 'stale' ELSE 'fresh' END AS status
 ORDER BY score DESC LIMIT $n
 ```
+
+`OWNS` (method to class) and `EXTENDS` are left out for now. Walking up to a class and back down reaches every
+sibling method, which is the same zig-zag problem. Add them back as their own case, for example "lessons anchored on
+the enclosing class", with a measured weight.
 
 Scoring choices, each of which needs its own measurement:
 
 - **Hop decay** (`0.5 ^ hops`). Lessons on the touched symbol come first, and 2-hop lessons only fill the remaining
   slots.
-- **Degree penalty** (`1 / log(2 + degree)`). Without it, a lesson on a hub like click's `echo` shows up on almost
-  every edit. This is the graph equivalent of IDF.
-- **Both directions.** Editing a callee should surface lessons on its callers (the contract they rely on). Editing
-  a caller should surface lessons on its callees (the API's pitfalls). Measure whether one direction deserves a
-  higher weight.
+- **Degree penalty** (`1 / log(2 + degree)`, distinct neighbours). Without it, a lesson on a hub like click's `echo`
+  shows up on almost every edit. This is the graph equivalent of IDF. It never applies at 0 hops: a lesson on the
+  symbol being edited always counts in full.
+- **Both directions, never zig-zag.** Editing a callee should surface lessons on its callers (the contract they
+  rely on). Editing a caller should surface lessons on its callees (the API's pitfalls). Measure whether one
+  direction deserves a higher weight. Siblings, meaning symbols that share a callee, are a separate class to test
+  in eval 2, not the default.
 - **Stale lessons are shown, not hidden**, labelled as stale. Drift is checked only for the returned rows, not
   for every lesson on every hook call.
 
@@ -256,11 +278,9 @@ Three evals, built in this order. The first two are deterministic and run on eve
 The first two weeks are entirely graph work. Retrieval stays frozen at the current vector default unless it
 blocks something.
 
-## Verify in Relate 1.0.1 first
+## Relate 1.0.1 feature check (done 2026-11-12)
 
-- Zero-length variable paths (`*0..2`) and undirected variable-length patterns with a relationship-type union.
-- `COUNT { pattern }` subqueries. If they're missing, use `size([(t)-[:CALLS]-() | 1])`.
-- The `^` operator and `log()` on floats.
-- Comparing `datetime` values with `>`, or switch to an integer run sequence.
-- `ON CREATE SET` / `ON MATCH SET` with `CASE` that reads the node's old property value.
-- Cost of the 2-hop undirected expansion on click's hub symbols. Cap the frontier if it's slow.
+Every feature these queries rely on works, and `tests/test_relate_features.py` pins each one, so a Relate upgrade
+that breaks one fails the suite. The cost of the 2-hop expansion is measured in `docs/decisions.md`: 5–24 ms per
+seed on click. That check is also what changed the hook query above to range-only seeding and
+direction-consistent paths.

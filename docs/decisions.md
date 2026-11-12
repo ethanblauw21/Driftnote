@@ -93,9 +93,32 @@
   every tool called with valid args (ok) and bad args (`isError: true`, exit 5), except that `schema` ignores an
   unknown extra argument. Output in `tests/inspector/`.
 
+### 2026-11-12 (phase 0: Relate feature check, lessons direction)
+- Direction set: lessons anchored to code are the product, and the indexer and search are frozen supporting
+  infrastructure. Plan in `docs/roadmap.md`, design in `docs/lessons-design.md`.
+- Every Cypher feature the lessons design assumes works in Relate 1.0.1 (measured, `tests/test_relate_features.py`):
+  - `*0..2` variable paths that include the start node, and undirected type-union patterns;
+  - `all()` over `relationships(p)`, plus `COUNT {}` and `EXISTS {}` subqueries;
+  - `^` and `log()`, datetime ordering, and line-range seeding from a list-of-lists parameter;
+  - `MERGE ... ON MATCH SET` with a `CASE` that reads the old value before `SET n += r`;
+  - an `:Anchor` node surviving `DETACH DELETE` of its symbol.
+  No fallbacks needed.
+- Hook neighbourhood cost on click (hash:32 store, Linux CPU, median of 5, measured):
+  - The 0..2-hop expansion from one symbol takes 9–24 ms on the five highest-degree symbols, and 5.5 ms on a
+    median-degree one (degree p50 2, max 40, 671 symbols).
+  - Seeding from a whole file is too slow and too broad: all 165 symbols of `core.py` reach 421 of 671 symbols
+    (63% of the repo) in 356 ms. **The hook must seed from touched line ranges**, not whole files.
+- **Zig-zag paths dominate undirected 2-hop reach** (measured). On click's 8 highest symbol-degree symbols, undirected
+  1..2-hop CALLS reach is 483 symbols in total, against 101 for direction-consistent paths (callers of callers plus
+  callees of callees). Most undirected 2-hop neighbours are siblings that share a callee. Example:
+  `Path.convert` reaches 104 undirected and 4 consistent, because it calls the shared helpers `ParamType.fail` (15
+  callers) and `format_filename` (9 callers). The hook query uses direction-consistent paths. Siblings, if they're
+  used at all, become a separate, lower-weighted class with their own measurement in eval 2.
+- **CALLS is one edge per call site**, not per target (measured: `Path.convert` has 6 edges to `ParamType.fail`).
+  Degree for the hook's penalty counts distinct neighbour symbols, not edges.
+
 ### Next
-- Query-instruction A/B for jina (`relatehack eval --query-prefix`).
-- DESCRIBED queries are the weak class (vector 0.469). Try a doc-only or signature-only second vector per symbol.
-- Run the held-out repos once the retrieval config is frozen, and report them separately.
-- Weeks 3+: lessons, anchors and staleness; sessions and tool calls; the Read/Edit hook (agent-neutral core plus a
-  Claude Code adapter).
+- Phase 1 week A (`docs/roadmap.md`): `:Anchor` model, `body_changed_at` / `mtime` / `size` at ingest, derived
+  freshness with the lazy cascade, `remember`, and the freshness mutation suite.
+- Frozen retrieval items, moved to the stretch list: the jina query-instruction A/B, a second vector for DESCRIBED
+  queries, and the held-out run.
