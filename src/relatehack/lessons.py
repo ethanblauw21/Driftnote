@@ -1,0 +1,506 @@
+"""Lessons anchored to code, and whether they still hold.
+
+Model (docs/lessons-design.md):
+  (:Lesson {id, repo, text, body, kind, polarity, state, created_at, updated_at, hits})
+    -[:ANCHORED]->(:Anchor {id, repo, kind: symbol|file, target_id, fqn_at_write, path_at_write,
+                            scope_at_write, hash_at_write, created_at})-[:ON]->(:Symbol | :File)
+  (:Lesson)-[:SUPERSEDES]->(:Lesson)
+
+The Anchor is its own node so the ingest sweep, which DETACH DELETEs vanished code nodes, only cuts
+(:Anchor)-[:ON]->. The anchor keeps what it pointed at, so the lesson shows as `orphaned`, never vanishes.
+
+Freshness is derived at read time and never stored:
+  fresh     the anchored code's hash equals the hash when the lesson was written
+  drifted   fresh, but a callee within 2 proven hops changed after the lesson was written (last index run)
+  stale     the anchored code changed: the lesson is unverified, not necessarily wrong
+  orphaned  the anchored code is gone (deleted, renamed or moved)
+
+`Live` overlays the working tree on the graph with a three-tier check, so freshness is right for the files
+an agent is touching even when the indexer hasn't run since the edit. It never writes to the graph.
+"""
+
+import re
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .extract import FRONTENDS
+from .hashing import content_hash, symbol_id
+from .store.ingest import now_ms
+
+KINDS = ("pitfall", "convention", "fix", "fact")
+POLARITIES = ("do", "dont")
+OUTCOMES = ("helped", "ignored", "wrong")
+STATUS_RANK = {"fresh": 0, "drifted": 1, "stale": 2, "orphaned": 3}
+MAX_TEXT = 240
+CONF_FLOOR = 0.9
+MAX_HOPS = 2
+DEDUPE_JACCARD = 0.8
+
+
+class LessonError(ValueError):
+    """Bad input to a lessons operation; the message says what to fix."""
+
+
+def _rows(cur, q: str, p: dict | None = None) -> list[dict]:
+    cur.execute(q, p or {})
+    return cur.fetchall() if cur.description else []
+
+
+def _tokens(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9_]+", text.lower()))
+
+
+def _jaccard(a: str, b: str) -> float:
+    ta, tb = _tokens(a), _tokens(b)
+    return len(ta & tb) / len(ta | tb) if ta | tb else 1.0
+
+
+def short(fqn: str | None) -> str:
+    """'src/click/types.py::Path.convert' -> 'Path.convert'; a file path stays as it is."""
+    if not fqn:
+        return "?"
+    return fqn.split("::", 1)[1] if "::" in fqn else fqn
+
+
+# ---- targets ------------------------------------------------------------------------------
+
+def resolve_target(cur, repo: str, ref: str) -> dict:
+    """An anchor target: a symbol fqn (path::scope), a symbol id, a unique scope or name, or a file path."""
+    ref = ref.strip()
+    if not ref:
+        raise LessonError("empty anchor")
+    found = _rows(cur, "MATCH (s:Symbol {repo: $repo}) WHERE s.id = $ref OR s.fqn = $ref OR s.scope = $ref "
+                       "OR s.name = $ref RETURN s.id AS id, s.fqn AS fqn, s.path AS path, s.scope AS scope, "
+                       "s.body_hash AS hash, s.shape_hash AS shape ORDER BY fqn LIMIT 11", {"repo": repo, "ref": ref})
+    exact = [r for r in found if ref in (r["id"], r["fqn"])]
+    if exact or len(found) == 1:
+        return {"kind": "symbol", **(exact or found)[0]}
+    files = _rows(cur, "MATCH (f:File {repo: $repo, path: $ref}) RETURN f.id AS id, f.path AS path, "
+                       "f.content_hash AS hash", {"repo": repo, "ref": ref})
+    if files:
+        return {"kind": "file", "fqn": files[0]["path"], "scope": None, "shape": None, **files[0]}
+    if found:
+        raise LessonError(f"{ref!r} matches {len(found)}+ symbols; use one fqn: "
+                          + ", ".join(r["fqn"] for r in found[:10]))
+    raise LessonError(f"no symbol or file in repo {repo!r} matches {ref!r}")
+
+
+# ---- writes -------------------------------------------------------------------------------
+
+def remember(con, repo: str, text: str, anchors: list[str], kind: str = "pitfall", polarity: str = "dont",
+             body: str = "", session: str | None = None) -> dict:
+    """Write a lesson anchored to code, or reinforce the active lesson that already says the same thing
+    about the same targets. Returns {id, action: created|reinforced, anchors}."""
+    text = " ".join(text.split())
+    if not text:
+        raise LessonError("lesson text is empty")
+    if len(text) > MAX_TEXT:
+        raise LessonError(f"lesson text is {len(text)} chars; keep the pointer line to {MAX_TEXT} and put "
+                          "detail in body")
+    if kind not in KINDS:
+        raise LessonError(f"kind must be one of {KINDS}")
+    if polarity not in POLARITIES:
+        raise LessonError(f"polarity must be one of {POLARITIES}")
+    if not anchors:
+        raise LessonError("a lesson needs at least one anchor (a symbol fqn or a file path)")
+    cur = con.cursor()
+    targets = {t["id"]: t for t in (resolve_target(cur, repo, a) for a in anchors)}
+    now = now_ms()
+
+    for c in _rows(cur, "MATCH (l:Lesson {repo: $repo, state: 'active'})-[:ANCHORED]->(a:Anchor) "
+                        "WITH l, collect(a.target_id) AS tids RETURN l.id AS id, l.text AS text, tids",
+                   {"repo": repo}):
+        if set(c["tids"]) == set(targets) and _jaccard(c["text"], text) >= DEDUPE_JACCARD:
+            _rows(cur, "MATCH (l:Lesson {id: $id}) SET l.hits = coalesce(l.hits, 1) + 1, l.updated_at = $now",
+                  {"id": c["id"], "now": now})
+            return {"id": c["id"], "action": "reinforced", "anchors": [short(t["fqn"]) for t in targets.values()]}
+
+    lid = "L-" + uuid.uuid4().hex[:8]
+    _rows(cur, "CREATE (:Lesson {id: $id, repo: $repo, text: $text, body: $body, kind: $kind, polarity: $pol, "
+               "state: 'active', created_at: $now, updated_at: $now, hits: 1})",
+          {"id": lid, "repo": repo, "text": text, "body": body, "kind": kind, "pol": polarity, "now": now})
+    for i, t in enumerate(targets.values()):
+        label = "Symbol" if t["kind"] == "symbol" else "File"
+        _rows(cur, f"MATCH (l:Lesson {{id: $lid}}), (t:{label} {{id: $tid}}) "
+                   "CREATE (l)-[:ANCHORED]->(:Anchor {id: $aid, repo: $repo, kind: $kind, target_id: $tid, "
+                   "fqn_at_write: $fqn, path_at_write: $path, scope_at_write: $scope, hash_at_write: $hash, "
+                   "shape_at_write: $shape, created_at: $now})-[:ON]->(t)",
+              {"lid": lid, "tid": t["id"], "aid": f"{lid}:{i}", "repo": repo, "kind": t["kind"], "fqn": t["fqn"],
+               "path": t["path"], "scope": t["scope"], "hash": t["hash"], "shape": t["shape"], "now": now})
+    if session:
+        _rows(cur, "MERGE (s:Session {id: $s}) ON CREATE SET s.started_at = $now WITH s "
+                   "MATCH (l:Lesson {id: $lid}) MERGE (s)-[:LEARNED]->(l)", {"s": session, "lid": lid, "now": now})
+    return {"id": lid, "action": "created", "anchors": [short(t["fqn"]) for t in targets.values()]}
+
+
+def _lesson_row(cur, lesson_id: str) -> dict:
+    rows = _rows(cur, "MATCH (l:Lesson {id: $id}) RETURN l.id AS id, l.repo AS repo, l.text AS text, "
+                      "l.body AS body, l.kind AS kind, l.polarity AS polarity, l.state AS state, "
+                      "l.created_at AS created_at, l.hits AS hits", {"id": lesson_id})
+    if not rows:
+        raise LessonError(f"no lesson {lesson_id!r}")
+    return rows[0]
+
+
+def supersede(con, old_id: str, text: str, anchors: list[str] | None = None, kind: str | None = None,
+              body: str = "", session: str | None = None) -> dict:
+    """Replace a lesson with a corrected one. By default the new lesson anchors to the old one's live targets."""
+    cur = con.cursor()
+    old = _lesson_row(cur, old_id)
+    if old["state"] != "active":
+        raise LessonError(f"{old_id} is {old['state']}, not active")
+    if anchors is None:
+        anchors = [r["tid"] for r in _rows(cur, "MATCH (:Lesson {id: $id})-[:ANCHORED]->(:Anchor)-[:ON]->(t) "
+                                                "RETURN t.id AS tid", {"id": old_id})]
+        anchors = [_rows(cur, "MATCH (t:Code {id: $t}) RETURN coalesce(t.fqn, t.path) AS r", {"t": t})[0]["r"]
+                   for t in anchors]
+        if not anchors:
+            raise LessonError(f"{old_id} has no live anchors; pass anchors for the replacement")
+    # Retire first, so dedupe can't fold the replacement back into the lesson it replaces.
+    _rows(cur, "MATCH (l:Lesson {id: $id}) SET l.state = 'superseded', l.updated_at = $now",
+          {"id": old_id, "now": now_ms()})
+    new = remember(con, old["repo"], text, anchors, kind or old["kind"], old["polarity"], body, session)
+    _rows(cur, "MATCH (n:Lesson {id: $new}), (o:Lesson {id: $old}) MERGE (n)-[:SUPERSEDES]->(o)",
+          {"new": new["id"], "old": old_id})
+    return {**new, "superseded": old_id}
+
+
+def feedback(con, lesson_id: str, outcome: str, session: str | None = None, note: str = "") -> dict:
+    """Record what happened when a lesson was shown. `wrong` retires the lesson: a pointer an agent has shown
+    to be false must stop appearing. `helped` and `ignored` are counted for eval and ranking."""
+    if outcome not in OUTCOMES:
+        raise LessonError(f"outcome must be one of {OUTCOMES}")
+    cur = con.cursor()
+    _lesson_row(cur, lesson_id)
+    now = now_ms()
+    _rows(cur, f"MATCH (l:Lesson {{id: $id}}) SET l.fb_{outcome} = coalesce(l.fb_{outcome}, 0) + 1, "
+               "l.updated_at = $now", {"id": lesson_id, "now": now})
+    if outcome == "wrong":
+        _rows(cur, "MATCH (l:Lesson {id: $id}) SET l.state = 'retired', l.retired_note = $note",
+              {"id": lesson_id, "note": note})
+    if session:
+        _rows(cur, "MERGE (s:Session {id: $s}) ON CREATE SET s.started_at = $now WITH s "
+                   "MATCH (l:Lesson {id: $id}) CREATE (s)-[:SAW {at: $now, outcome: $o, note: $note}]->(l)",
+              {"s": session, "id": lesson_id, "now": now, "o": outcome, "note": note})
+    return {"id": lesson_id, "outcome": outcome, "state": "retired" if outcome == "wrong" else "active"}
+
+
+def reanchor_proposals(cur, repo: str) -> list[dict]:
+    """Orphaned symbol anchors whose code now lives at exactly one other symbol. `moved`: the same body hash
+    (moved to another file or class, unchanged). `renamed`: the same shape hash (the body with its own name
+    masked). Proposals only; `reanchor` applies one. A renamed *and* rewritten function stays orphaned."""
+    out = []
+    orphans = _rows(cur, "MATCH (l:Lesson {repo: $repo, state: 'active'})-[:ANCHORED]->(a:Anchor {kind: 'symbol'}) "
+                         "WHERE NOT EXISTS { MATCH (a)-[:ON]->() } "
+                         "RETURN l.id AS lesson, a.id AS anchor, a.fqn_at_write AS was, a.hash_at_write AS h, "
+                         "a.shape_at_write AS shape ORDER BY lesson, anchor", {"repo": repo})
+    for o in orphans:
+        for reason, prop, val in (("moved", "body_hash", o["h"]), ("renamed", "shape_hash", o["shape"])):
+            if not val:
+                continue
+            c = _rows(cur, f"MATCH (s:Symbol {{repo: $repo, {prop}: $v}}) RETURN s.fqn AS fqn LIMIT 2",
+                      {"repo": repo, "v": val})
+            if len(c) == 1:
+                out.append({"lesson": o["lesson"], "anchor": o["anchor"], "was": o["was"], "now": c[0]["fqn"],
+                            "reason": reason})
+                break
+    return out
+
+
+def reanchor(con, anchor_id: str, target: str) -> dict:
+    cur = con.cursor()
+    a = _rows(cur, "MATCH (a:Anchor {id: $id}) RETURN a.repo AS repo, a.fqn_at_write AS was, "
+                   "a.shape_at_write AS shape, a.hash_at_write AS h", {"id": anchor_id})
+    if not a:
+        raise LessonError(f"no anchor {anchor_id!r}")
+    a = a[0]
+    t = resolve_target(cur, a["repo"], target)
+    label = "Symbol" if t["kind"] == "symbol" else "File"
+    # Same shape means the same code under a new name or place, so the lesson's verification carries over and
+    # the anchor's hash follows the code. Otherwise the old hash stays and the anchor shows as stale.
+    same = t["hash"] == a["h"] or (a["shape"] is not None and t["shape"] == a["shape"])
+    _rows(cur, "MATCH (a:Anchor {id: $id}) OPTIONAL MATCH (a)-[e:ON]->() DELETE e", {"id": anchor_id})
+    _rows(cur, f"MATCH (a:Anchor {{id: $id}}), (t:{label} {{id: $tid}}) CREATE (a)-[:ON]->(t) "
+               "SET a.reanchored_from = a.fqn_at_write, a.fqn_at_write = $fqn, a.path_at_write = $path, "
+               "a.scope_at_write = $scope, a.target_id = $tid, a.kind = $kind, "
+               "a.hash_at_write = CASE WHEN $same THEN $hash ELSE a.hash_at_write END, "
+               "a.shape_at_write = CASE WHEN $same THEN $shape ELSE a.shape_at_write END",
+          {"id": anchor_id, "tid": t["id"], "fqn": t["fqn"], "path": t["path"], "scope": t["scope"],
+           "kind": t["kind"], "same": same, "hash": t["hash"], "shape": t["shape"]})
+    return {"anchor": anchor_id, "was": a["was"], "now": t["fqn"], "carried_over": same}
+
+
+# ---- live working-tree overlay ------------------------------------------------------------
+
+@dataclass
+class FileView:
+    """A file as it is on disk now, when it differs from the index."""
+    deleted: bool = False
+    content_hash: str | None = None
+    symbols: dict[str, dict] = field(default_factory=dict)  # symbol id -> {hash, start, end, scope}
+
+
+class Live:
+    """Three-tier check of the working tree against the index: (mtime, size), then file hash, then a parse
+    for per-symbol body hashes. Tiers 1 and 2 only decide which files get parsed; they never set a status.
+    `file()` returns None when the file matches the index, so callers fall back to the graph's hashes."""
+
+    def __init__(self, cur, repo: str, root: Path | str):
+        self.cur, self.repo, self.root = cur, repo, Path(root)
+        self._cache: dict[str, FileView | None] = {}
+        self.tiers = {"stat": 0, "hash": 0, "parse": 0}  # where each checked file was settled
+
+    def file(self, path: str) -> FileView | None:
+        if path not in self._cache:
+            self._cache[path] = self._check(path)
+        return self._cache[path]
+
+    def _check(self, path: str) -> FileView | None:
+        stored = _rows(self.cur, "MATCH (f:File {repo: $repo, path: $path}) RETURN f.mtime_ns AS mtime, "
+                                 "f.size AS size, f.content_hash AS hash", {"repo": self.repo, "path": path})
+        stored = stored[0] if stored else None
+        p = self.root / path
+        if not p.is_file():
+            self.tiers["stat"] += 1
+            return FileView(deleted=True)
+        st = p.stat()
+        if stored and stored["mtime"] == st.st_mtime_ns and stored["size"] == st.st_size:
+            self.tiers["stat"] += 1
+            return None
+        data = p.read_bytes()
+        h = content_hash(data)
+        if stored and stored["hash"] == h:
+            self.tiers["hash"] += 1
+            return None
+        self.tiers["parse"] += 1
+        view = FileView(content_hash=h)
+        front = FRONTENDS.get(p.suffix)
+        if front:
+            for s in front(path, data).symbols:
+                view.symbols[symbol_id(self.repo, path, s.scope)] = {
+                    "hash": s.body_hash, "start": s.start_line, "end": s.end_line, "scope": s.scope}
+        return view
+
+
+# ---- freshness ----------------------------------------------------------------------------
+
+def _anchor_status(a: dict, live: Live | None) -> tuple[str, bool]:
+    """-> (status without drift, decided_live)."""
+    view = live.file(a["path"]) if (live and a["path"]) else None
+    if view is not None:
+        if view.deleted:
+            return "orphaned", True
+        if a["kind"] == "file":
+            return ("fresh" if view.content_hash == a["hash_at_write"] else "stale"), True
+        cur = view.symbols.get(a["target_id"])
+        if cur is None:
+            return "orphaned", True
+        return ("fresh" if cur["hash"] == a["hash_at_write"] else "stale"), True
+    if not a["linked"]:
+        return "orphaned", False
+    return ("fresh" if a["now_hash"] == a["hash_at_write"] else "stale"), False
+
+
+ANCHOR_Q = ("MATCH (l:Lesson)-[:ANCHORED]->(a:Anchor) WHERE l.id IN $ids OPTIONAL MATCH (a)-[:ON]->(t) "
+            "RETURN l.id AS lesson, a.id AS anchor, a.kind AS kind, a.target_id AS target_id, "
+            "a.fqn_at_write AS fqn, coalesce(t.path, a.path_at_write) AS path, a.hash_at_write AS hash_at_write, "
+            "t IS NOT NULL AS linked, coalesce(t.body_hash, t.content_hash) AS now_hash ORDER BY anchor")
+
+DRIFT_Q = ("MATCH (l:Lesson)-[:ANCHORED]->(a:Anchor {kind: 'symbol'})-[:ON]->(s:Symbol) WHERE l.id IN $ids "
+           "MATCH p = (s)-[:CALLS*1..2]->(c:Symbol) "
+           "WHERE all(e IN relationships(p) WHERE e.confidence >= $floor) AND c.body_changed_at > l.created_at "
+           "AND c.id <> s.id "
+           "RETURN l.id AS lesson, a.id AS anchor, c.fqn AS dep, min(length(p)) AS hops ORDER BY hops, dep")
+
+
+def freshness(cur, lesson_ids: list[str], live: Live | None = None) -> dict[str, dict]:
+    """lesson id -> {status, anchors: [{anchor, fqn, status, live}], drift: [{dep, hops}]}.
+    A lesson's status is its worst anchor's. Drift applies only to anchors that are otherwise fresh."""
+    out: dict[str, dict] = {i: {"status": "orphaned", "anchors": [], "drift": []} for i in lesson_ids}
+    if not lesson_ids:
+        return out
+    for a in _rows(cur, ANCHOR_Q, {"ids": lesson_ids}):
+        st, was_live = _anchor_status(a, live)
+        out[a["lesson"]]["anchors"].append({"anchor": a["anchor"], "fqn": a["fqn"], "status": st, "live": was_live})
+    fresh_anchors = {x["anchor"] for v in out.values() for x in v["anchors"] if x["status"] == "fresh"}
+    for d in _rows(cur, DRIFT_Q, {"ids": lesson_ids, "floor": CONF_FLOOR}):
+        if d["anchor"] in fresh_anchors and d["dep"] not in {x["dep"] for x in out[d["lesson"]]["drift"]}:
+            out[d["lesson"]]["drift"].append({"dep": d["dep"], "hops": d["hops"]})
+    for v in out.values():
+        for x in v["anchors"]:
+            if x["status"] == "fresh" and v["drift"]:
+                x["status"] = "drifted"
+        if v["anchors"]:
+            v["status"] = max((x["status"] for x in v["anchors"]), key=STATUS_RANK.__getitem__)
+    return out
+
+
+# ---- retrieval for the hook ---------------------------------------------------------------
+
+SEEDS_Q = ("MATCH (:File {repo: $repo, path: $path})-[:DEFINES]->(s:Symbol) "
+           "WHERE $ranges IS NULL OR any(r IN $ranges WHERE s.start_line <= r[1] AND s.end_line >= r[0]) "
+           "RETURN s.id AS id, s.start_line AS start, s.end_line AS end")
+
+
+def _split_seeds(cands: list[dict]) -> tuple[list[str], list[str]]:
+    """-> (innermost, enclosing). A symbol that strictly contains another touched symbol is *enclosing*: the
+    class around an edited method. Only innermost symbols get the call-graph walk; walking from the class
+    would pull in everything that constructs it (the fixture's make(), which builds Engine)."""
+    inner, outer = [], []
+    for c in cands:
+        contains = any(o is not c and c["start"] <= o["start"] and o["end"] <= c["end"]
+                       and (o["start"], o["end"]) != (c["start"], c["end"]) for o in cands)
+        (outer if contains else inner).append(c["id"])
+    return inner, outer
+
+
+ENCLOSING_Q = ("UNWIND $ids AS sid MATCH (t:Symbol {id: sid})<-[:ON]-(:Anchor)<-[:ANCHORED]-(l:Lesson {state: 'active'}) "
+               "RETURN DISTINCT l.id AS id, t.fqn AS via")
+ENCLOSING_SCORE = 0.5
+
+# One-way walks only: callers of callers and callees of callees. Undirected walks mostly reach siblings that
+# share a callee (measured on click: 483 vs 101 symbols); see docs/decisions.md.
+NEIGHBOURS_Q = """
+UNWIND $seeds AS sid
+MATCH (s:Symbol {id: sid})
+CALL {
+  WITH s RETURN s AS t, 0 AS hops, 'here' AS dir
+  UNION
+  WITH s MATCH p = (s)-[:CALLS*1..2]->(t:Symbol)
+  WHERE all(e IN relationships(p) WHERE e.confidence >= $floor) RETURN t, length(p) AS hops, 'callee' AS dir
+  UNION
+  WITH s MATCH p = (s)<-[:CALLS*1..2]-(t:Symbol)
+  WHERE all(e IN relationships(p) WHERE e.confidence >= $floor) RETURN t, length(p) AS hops, 'caller' AS dir
+}
+WITH t, hops, dir WHERE hops <= $max_hops
+MATCH (t)<-[:ON]-(a:Anchor)<-[:ANCHORED]-(l:Lesson {state: 'active'})
+OPTIONAL MATCH (t)-[:CALLS]-(nb:Symbol) WHERE nb <> t
+WITH l, t, hops, dir, count(DISTINCT nb) AS degree
+RETURN l.id AS id, t.fqn AS via, hops, dir, degree
+"""
+
+# Every active anchor written against this file. Lessons on the file itself, and anchors whose code is gone
+# (in the index, or in the working tree since), surface at 0 hops: a lesson is never silently dropped just
+# because its function was renamed or deleted.
+FILE_Q = ("MATCH (l:Lesson {repo: $repo, state: 'active'})-[:ANCHORED]->(a:Anchor {path_at_write: $path}) "
+          "RETURN l.id AS id, a.fqn_at_write AS via, a.kind AS kind, a.target_id AS target_id, "
+          "EXISTS { MATCH (a)-[:ON]->() } AS linked")
+
+
+@dataclass
+class Pointer:
+    id: str
+    kind: str
+    text: str
+    status: str
+    via: str
+    hops: int
+    dir: str
+    score: float
+    drift: list = field(default_factory=list)
+
+    def line(self) -> str:
+        if self.hops == 0:
+            where = f"on {short(self.via)}"
+        elif self.dir == "inside":
+            where = f"inside {short(self.via)}"
+        else:
+            where = f"{self.dir} {short(self.via)}, {self.hops} hop{'s' if self.hops > 1 else ''}"
+        note = self.status
+        if self.status == "drifted" and self.drift:
+            note = f"drifted: {short(self.drift[0]['dep'])} changed"
+        return f"{self.id}  {self.kind}  [{note}; {where}]  {self.text}"
+
+
+def _score(hops: int, degree: int) -> float:
+    import math
+    return 1.0 if hops == 0 else (0.5 ** hops) / math.log(2.0 + degree)
+
+
+def for_location(cur, repo: str, path: str, ranges: list[list[int]] | None, n: int = 5,
+                 live: Live | None = None, max_hops: int = MAX_HOPS) -> list[Pointer]:
+    """Lessons relevant to reading or editing `path` at `ranges` (1-based inclusive line pairs).
+    With no ranges (a whole-file read) only lessons anchored in the file itself are returned: whole-file
+    seeding reaches most of a repo (measured: 63% of click from core.py)."""
+    view = live.file(path) if live else None
+    if view is not None and not view.deleted:
+        # The file changed since indexing, so the graph's line numbers are stale: seed from the live parse.
+        cands = [{"id": sid, "start": s["start"], "end": s["end"]} for sid, s in view.symbols.items()
+                 if ranges is None or any(s["start"] <= r[1] and s["end"] >= r[0] for r in ranges)]
+    elif view is not None:
+        cands = []
+    else:
+        cands = _rows(cur, SEEDS_Q, {"repo": repo, "path": path, "ranges": ranges})
+    if ranges is None:
+        seeds, enclosing = [c["id"] for c in cands], []  # whole file: every symbol, 0 hops
+    else:
+        seeds, enclosing = _split_seeds(cands)
+    hop_cap = max_hops if ranges is not None else 0
+
+    best: dict[str, dict] = {}
+    if enclosing:
+        for r in _rows(cur, ENCLOSING_Q, {"ids": enclosing}):
+            best[r["id"]] = {"id": r["id"], "via": r["via"], "hops": 1, "dir": "inside", "score": ENCLOSING_SCORE}
+    if seeds:
+        for r in _rows(cur, NEIGHBOURS_Q, {"seeds": seeds, "floor": CONF_FLOOR, "max_hops": hop_cap}):
+            sc = _score(r["hops"], r["degree"])
+            if r["id"] not in best or sc > best[r["id"]]["score"]:
+                best[r["id"]] = {**r, "score": sc}
+    for r in _rows(cur, FILE_Q, {"repo": repo, "path": path}):
+        gone_live = view is not None and (view.deleted or r["target_id"] not in view.symbols)
+        if r["kind"] == "file" or not r["linked"] or (r["kind"] == "symbol" and gone_live):
+            best.setdefault(r["id"], {"id": r["id"], "via": r["via"], "hops": 0, "dir": "here", "score": 1.0})
+    if not best:
+        return []
+
+    ids = list(best)
+    meta = {m["id"]: m for m in _rows(cur, "MATCH (l:Lesson) WHERE l.id IN $ids RETURN l.id AS id, "
+                                           "l.kind AS kind, l.text AS text", {"ids": ids})}
+    fresh = freshness(cur, ids, live)
+    out = [Pointer(id=i, kind=meta[i]["kind"], text=meta[i]["text"], status=fresh[i]["status"], via=b["via"],
+                   hops=b["hops"], dir=b["dir"], score=b["score"], drift=fresh[i]["drift"])
+           for i, b in best.items()]
+    out.sort(key=lambda p: (-p.score, p.hops, p.id))
+    return out[:n]
+
+
+# ---- reading ------------------------------------------------------------------------------
+
+def lesson(cur, lesson_id: str, live: Live | None = None) -> dict:
+    row = _lesson_row(cur, lesson_id)
+    f = freshness(cur, [lesson_id], live)[lesson_id]
+    sup = _rows(cur, "MATCH (:Lesson {id: $id})-[:SUPERSEDES]->(o:Lesson) RETURN o.id AS id", {"id": lesson_id})
+    by = _rows(cur, "MATCH (n:Lesson)-[:SUPERSEDES]->(:Lesson {id: $id}) RETURN n.id AS id", {"id": lesson_id})
+    return {**row, **f, "supersedes": [r["id"] for r in sup], "superseded_by": [r["id"] for r in by]}
+
+
+def list_lessons(cur, repo: str, state: str | None = "active") -> list[dict]:
+    return _rows(cur, "MATCH (l:Lesson {repo: $repo}) WHERE $state IS NULL OR l.state = $state "
+                      "OPTIONAL MATCH (l)-[:ANCHORED]->(a:Anchor) "
+                      "RETURN l.id AS id, l.kind AS kind, l.state AS state, l.text AS text, l.hits AS hits, "
+                      "l.created_at AS created_at, collect(a.fqn_at_write) AS anchors ORDER BY created_at", {"repo": repo, "state": state})
+
+
+# ---- portability --------------------------------------------------------------------------
+
+def export(cur, repo: str) -> list[dict]:
+    """Active lessons as plain records whose anchors are fqns or file paths, so they can be re-imported into
+    another store (another machine, a fresh index) and re-resolved there."""
+    return [{"text": r["text"], "body": r["body"] or "", "kind": r["kind"], "polarity": r["polarity"],
+             "anchors": r["anchors"]}
+            for r in _rows(cur, "MATCH (l:Lesson {repo: $repo, state: 'active'})-[:ANCHORED]->(a:Anchor) "
+                                "RETURN l.text AS text, l.body AS body, l.kind AS kind, l.polarity AS polarity, "
+                                "l.created_at AS c, collect(a.fqn_at_write) AS anchors ORDER BY c", {"repo": repo})]
+
+
+def import_(con, repo: str, records: list[dict]) -> dict:
+    """remember() each record; records whose anchors don't resolve in this store are reported, not fatal."""
+    done, skipped = [], []
+    for rec in records:
+        try:
+            done.append(remember(con, repo, rec["text"], rec["anchors"], rec.get("kind", "pitfall"),
+                                 rec.get("polarity", "dont"), rec.get("body", ""))["action"])
+        except LessonError as e:
+            skipped.append({"text": rec["text"], "error": str(e)})
+    return {"created": done.count("created"), "reinforced": done.count("reinforced"), "skipped": skipped}

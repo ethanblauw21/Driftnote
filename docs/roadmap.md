@@ -3,6 +3,13 @@
 Status: **plan, not commitment.** Written 2026-11-12, day 1. Revisit at each weekly check-in and update this file
 when the plan changes. The design behind phases 1–2 is in `docs/lessons-design.md`.
 
+**Progress (2026-11-12, end of day 1):**
+- Phase 0 is done.
+- Phase 1 week A is done, and part of week B (re-anchoring, supersede, feedback).
+- Enough of phase 2 is done to dogfood: the hook, its Claude Code adapter, and the lessons MCP server.
+
+Still open in phase 1: drift tuning, plus the lesson gold set and eval 2. See `docs/decisions.md`.
+
 Submission target: **2026-12-10**, a day before the deadline of 2026-12-11 18:00 PST. Thanksgiving falls on Thursday,
 2026-11-26, so assume that week is short.
 

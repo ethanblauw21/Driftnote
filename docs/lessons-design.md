@@ -1,6 +1,8 @@
 # Lessons, anchors and staleness — design draft
 
-Status: **draft, nothing built.** This is the primary feature of the entry. The code graph and search exist to serve
+Status: **phase 1 core built 2026-11-12** (`src/relatehack/lessons.py`, `hook.py`, `lessons_mcp.py`; tests in
+`tests/test_lessons.py`). Where the code and this doc differ, the code wins; differences found while building are
+logged in `docs/decisions.md`. This is the primary feature of the entry. The code graph and search exist to serve
 it. Every Cypher block below is untested against Relate 1.0.1; the "Verify in Relate" list at the end says what to
 check first.
 
@@ -31,7 +33,8 @@ neighbourhood, it spreads staleness along dependencies, and it re-attaches ancho
    -[:EVIDENCED_BY]->(:ToolCall {id, tool, args_digest, error, at})
    -[:SUPERSEDES | :CONTRADICTS | :REFINES]->(:Lesson)
 
-(:Anchor {id, repo, target_id, fqn_at_write, path_at_write, body_hash_at_write, created_at})
+(:Anchor {id, repo, kind: symbol|file, target_id, fqn_at_write, path_at_write, scope_at_write,
+          hash_at_write, shape_at_write, created_at})
 ```
 
 - `text` is the one-line pointer the hook shows. `body` is the short explanation behind `lesson(id)`.
@@ -42,10 +45,10 @@ neighbourhood, it spreads staleness along dependencies, and it re-attaches ancho
 
 ### Why `:Anchor` is a node and not a relationship property
 
-The obvious model is `(:Lesson)-[:ABOUT {body_hash_at_write}]->(:Symbol)`. It fails because of the ingest sweep:
+The obvious model is `(:Lesson)-[:ABOUT {hash_at_write}]->(:Symbol)`. It fails because of the ingest sweep:
 `DETACH DELETE` on a symbol that disappeared takes the `ABOUT` edge with it, and the lesson silently loses its
 anchor. Putting the anchor in its own node (reification) means the sweep only cuts `(:Anchor)-[:ON]->`. The
-anchor survives with `fqn_at_write` and `body_hash_at_write`, so the lesson can be shown as `orphaned`. The anchor
+anchor survives with `fqn_at_write` and `hash_at_write`, so the lesson can be shown as `orphaned`. The anchor
 also keeps enough to be re-attached when the symbol reappears.
 
 Anchors are not `:Code`, so the sweep never touches them. Add a uniqueness constraint on `Anchor.id`.
@@ -78,7 +81,7 @@ OPTIONAL MATCH (a)-[:ON]->(t)
 RETURN a.id AS anchor, a.fqn_at_write AS fqn,
        CASE
          WHEN t IS NULL                          THEN 'orphaned'
-         WHEN t.body_hash <> a.body_hash_at_write THEN 'stale'
+         WHEN t.body_hash <> a.hash_at_write THEN 'stale'
          ELSE 'fresh'
        END AS status
 ```
@@ -93,7 +96,7 @@ longer hold. This is the multi-hop query that justifies using a graph.
 
 ```cypher
 MATCH (l:Lesson {state: 'active'})-[:ANCHORED]->(a:Anchor)-[:ON]->(s:Symbol)
-WHERE s.body_hash = a.body_hash_at_write                    // own anchor still fresh
+WHERE s.body_hash = a.hash_at_write                    // own anchor still fresh
 MATCH p = (s)-[:CALLS*1..2]->(c:Symbol)
 WHERE all(e IN relationships(p) WHERE e.confidence >= 0.9)  // proven edges only
   AND c.body_changed_at > l.created_at
@@ -108,11 +111,16 @@ drift alarms, and false alarms train agents to ignore the label.
 
 ### Re-anchoring after a rename or move
 
+As built: `body_hash` includes the definition line, so a rename always changes it, and the body-hash match below
+only catches **moves**. Renames are matched on `shape_hash`, the body with the symbol's own name masked. When the
+shape matches, re-anchoring carries the verification over and the anchor's hash follows the code
+(`lessons.reanchor_proposals`, `lessons.reanchor`).
+
 A symbol's id changes on a rename or a move to another file, so its anchor becomes `orphaned`. Try to recover it:
 
 ```cypher
 MATCH (a:Anchor) WHERE NOT EXISTS { MATCH (a)-[:ON]->() }
-MATCH (s:Symbol {repo: a.repo, body_hash: a.body_hash_at_write})
+MATCH (s:Symbol {repo: a.repo, body_hash: a.hash_at_write})
 WITH a, collect(s) AS cands
 WHERE size(cands) = 1                                       // only when unambiguous
 RETURN a.id, cands[0].fqn AS proposed
@@ -158,7 +166,7 @@ Ingest change: store `mtime` and `size` on `:File` next to `content_hash`.
   any neighbour within the hop window that has a lesson. Nothing else is checked. For the code an agent is
   currently reading, freshness is always current.
 - **Lazy results are read-time overlays.** A lazy tier-3 check computes current body hashes in memory and compares
-  them with `Anchor.body_hash_at_write`. It does not write to the code graph. The full re-index stays the only
+  them with `Anchor.hash_at_write`. It does not write to the code graph. The full re-index stays the only
   writer of code nodes and edges, so the sweep and the invariants keep a single owner. The re-index matters for
   keeping call edges current, but no longer matters for lesson freshness.
 
@@ -206,9 +214,14 @@ OPTIONAL MATCH (t)-[:CALLS]-(nb:Symbol)
 WITH l, a, t, hops, count(DISTINCT nb) AS degree
 RETURN l.id AS id, l.text AS text, l.kind AS kind, t.fqn AS via, hops,
        CASE WHEN hops = 0 THEN 1.0 ELSE (0.5 ^ hops) / log(2.0 + degree) END AS score,
-       CASE WHEN t.body_hash <> a.body_hash_at_write THEN 'stale' ELSE 'fresh' END AS status
+       CASE WHEN t.body_hash <> a.hash_at_write THEN 'stale' ELSE 'fresh' END AS status
 ORDER BY score DESC LIMIT $n
 ```
+
+As built, there's one more seeding rule, found by the mutation suite. A class's line span overlaps any edit to
+one of its methods, so the class would be seeded too, and walking from it pulls in everything that constructs it.
+Only the **innermost** touched symbols get the walk. Enclosing symbols contribute only the lessons anchored on
+them, at a fixed score of 0.5, shown as `inside <Class>`.
 
 `OWNS` (method to class) and `EXTENDS` are left out for now. Walking up to a class and back down reaches every
 sibling method, which is the same zig-zag problem. Add them back as their own case, for example "lessons anchored on

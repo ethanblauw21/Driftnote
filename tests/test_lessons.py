@@ -1,0 +1,319 @@
+"""Lessons: the freshness mutation suite, hook retrieval, and the write operations.
+
+Expected statuses are written from the definitions in docs/lessons-design.md, never from the output.
+Every edit is checked twice: by the lazy working-tree check with no re-index, and after a re-index.
+
+py_basic call graph (proven edges, confidence >= 0.9):
+  Engine.start -> Engine.step (self, 0.9) -> Base.fail (inherited self, 0.9)
+  Engine.start -> helper (import, 1.0)
+"""
+
+import os
+import shutil
+from pathlib import Path
+
+import pytest
+
+from relatehack import env, lessons as L
+from relatehack.extract import extract_repo
+from relatehack.store import invariants
+from relatehack.store.ingest import ingest
+
+FIXTURE = Path(__file__).parent / "conformance" / "py_basic"
+START, STEP, FAIL, HELPER, MAKE = ("pkg/core.py::Engine.start", "pkg/core.py::Engine.step",
+                                   "pkg/util.py::Base.fail", "pkg/util.py::helper", "pkg/core.py::make")
+
+
+@pytest.fixture
+def world(tmp_path):
+    root = tmp_path / "py_basic"
+    shutil.copytree(FIXTURE, root, ignore=shutil.ignore_patterns("expected.json"))
+    w = World(root, str(tmp_path / "g.rl"))
+    w.index()
+    return w
+
+
+class World:
+    def __init__(self, root: Path, store: str):
+        self.root, self.store = root, store
+
+    def index(self):
+        with env.store(self.store, write=True) as con:
+            ex = extract_repo(self.root, "fx")
+            ingest(con, ex)
+            assert invariants.check(con, ex) == []
+
+    def remember(self, text, anchors, **kw):
+        with env.store(self.store, write=True) as con:
+            return L.remember(con, "fx", text, anchors, **kw)
+
+    def status(self, lid, live=True):
+        with env.store(self.store) as con:
+            cur = con.cursor()
+            lv = L.Live(cur, "fx", self.root) if live else None
+            return L.freshness(cur, [lid], lv)[lid]["status"]
+
+    def both(self, lid):
+        """(status from the lazy check before re-indexing, status after re-indexing with no overlay)."""
+        live = self.status(lid, live=True)
+        self.index()
+        return live, self.status(lid, live=False)
+
+    def edit(self, rel, old, new):
+        p = self.root / rel
+        text = p.read_text()
+        assert old in text, f"{old!r} not in {rel}"
+        p.write_text(text.replace(old, new, 1))
+
+    def pointers(self, path, ranges, live=True, n=10):
+        with env.store(self.store) as con:
+            cur = con.cursor()
+            lv = L.Live(cur, "fx", self.root) if live else None
+            return L.for_location(cur, "fx", path, ranges, n=n, live=lv)
+
+
+# ---- freshness mutation suite ------------------------------------------------------------
+
+def test_untouched_is_fresh_and_settled_by_stat(world):
+    lid = world.remember("start must call step before helper", [START])["id"]
+    with env.store(world.store) as con:
+        live = L.Live(con.cursor(), "fx", world.root)
+        assert L.freshness(con.cursor(), [lid], live)[lid]["status"] == "fresh"
+        assert live.tiers == {"stat": 1, "hash": 0, "parse": 0}
+
+
+def test_touch_without_content_change_is_fresh_and_settled_by_hash(world):
+    lid = world.remember("start must call step before helper", [START])["id"]
+    p = world.root / "pkg" / "core.py"
+    st = p.stat()
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    with env.store(world.store) as con:
+        live = L.Live(con.cursor(), "fx", world.root)
+        assert L.freshness(con.cursor(), [lid], live)[lid]["status"] == "fresh"
+        assert live.tiers == {"stat": 0, "hash": 1, "parse": 0}
+
+
+def test_whitespace_and_move_keep_symbol_fresh(world):
+    lid = world.remember("start must call step before helper", [START])["id"]
+    world.edit("pkg/core.py", "class Engine(B):", "\n\n# moved down\nclass Engine(B):")
+    world.edit("pkg/core.py", "        return helper(1)", "        return helper(1)   ")
+    assert world.both(lid) == ("fresh", "fresh")
+
+
+def test_body_edit_is_stale(world):
+    lid = world.remember("start must call step before helper", [START])["id"]
+    world.edit("pkg/core.py", "return helper(1)", "return helper(2)")
+    assert world.both(lid) == ("stale", "stale")
+
+
+def test_edit_to_another_function_in_the_same_file_keeps_lesson_fresh(world):
+    lid = world.remember("start must call step before helper", [START])["id"]
+    world.edit("pkg/core.py", "    return Engine()", "    return Engine()  # changed\n    pass")
+    assert world.both(lid) == ("fresh", "fresh")
+
+
+def test_file_anchor_goes_stale_on_any_edit_to_the_file(world):
+    lid = world.remember("core.py must not import util at module level twice", ["pkg/core.py"])["id"]
+    world.edit("pkg/core.py", "    return Engine()", "    return Engine()  # changed")
+    assert world.both(lid) == ("stale", "stale")
+
+
+def test_callee_edit_one_hop_drifts_after_index(world):
+    lid = world.remember("start relies on helper returning its input", [START])["id"]
+    world.edit("pkg/util.py", "    return n\n", "    return n + 1\n")
+    # Drift needs the indexer's body_changed_at, so the lazy check can't see it yet (documented).
+    assert world.both(lid) == ("fresh", "drifted")
+
+
+def test_callee_edit_two_hops_drifts_and_names_the_dependency(world):
+    lid = world.remember("start ends in fail on bad input", [START])["id"]
+    fail_lid = world.remember("fail raises ValueError, not RuntimeError", [FAIL])["id"]
+    world.edit("pkg/util.py", 'raise ValueError("no")', 'raise RuntimeError("no")')
+    assert world.both(lid) == ("fresh", "drifted")
+    assert world.status(fail_lid, live=False) == "stale"
+    with env.store(world.store) as con:
+        drift = L.freshness(con.cursor(), [lid])[lid]["drift"]
+    assert drift == [{"dep": FAIL, "hops": 2}]
+
+
+def test_callee_edit_before_the_lesson_was_written_is_not_drift(world):
+    world.edit("pkg/util.py", "    return n\n", "    return n + 1\n")
+    world.index()
+    lid = world.remember("start relies on helper returning its input plus one", [START])["id"]
+    world.index()
+    assert world.status(lid, live=False) == "fresh"
+
+
+def test_delete_is_orphaned_and_still_surfaces_in_its_file(world):
+    lid = world.remember("helper must stay pure", [HELPER])["id"]
+    world.edit("pkg/util.py", "def helper(n):\n    return n\n", "")
+    assert world.status(lid, live=True) == "orphaned"
+    got = world.pointers("pkg/util.py", [[1, 3]])
+    assert [p.id for p in got] == [lid] and got[0].status == "orphaned"
+    world.index()
+    assert world.status(lid, live=False) == "orphaned"
+    assert [p.id for p in world.pointers("pkg/util.py", [[1, 3]], live=False)] == [lid]
+
+
+def test_move_to_another_file_is_orphaned_then_proposed_as_moved(world):
+    lid = world.remember("helper must stay pure", [HELPER])["id"]
+    world.edit("pkg/util.py", "def helper(n):\n    return n\n", "")
+    (world.root / "pkg" / "extra.py").write_text("def helper(n):\n    return n\n")
+    assert world.both(lid) == ("orphaned", "orphaned")
+    with env.store(world.store) as con:
+        props = L.reanchor_proposals(con.cursor(), "fx")
+    assert [(p["was"], p["now"], p["reason"]) for p in props] == [(HELPER, "pkg/extra.py::helper", "moved")]
+    with env.store(world.store, write=True) as con:
+        assert L.reanchor(con, props[0]["anchor"], props[0]["now"])["carried_over"] is True
+    assert world.status(lid, live=False) == "fresh"
+
+
+def test_rename_is_proposed_by_shape_and_reanchors_fresh(world):
+    lid = world.remember("helper must stay pure", [HELPER])["id"]
+    world.edit("pkg/util.py", "def helper(n):", "def ident(n):")
+    world.edit("pkg/core.py", "helper", "ident")
+    world.edit("pkg/core.py", "helper(1)", "ident(1)")
+    world.index()
+    assert world.status(lid, live=False) == "orphaned"
+    with env.store(world.store) as con:
+        props = L.reanchor_proposals(con.cursor(), "fx")
+    assert [(p["now"], p["reason"]) for p in props] == [("pkg/util.py::ident", "renamed")]
+    with env.store(world.store, write=True) as con:
+        L.reanchor(con, props[0]["anchor"], props[0]["now"])
+    assert world.status(lid, live=False) == "fresh"
+
+
+def test_rename_and_rewrite_stays_orphaned_with_no_proposal(world):
+    lid = world.remember("helper must stay pure", [HELPER])["id"]
+    world.edit("pkg/util.py", "def helper(n):\n    return n\n", "def ident(n):\n    return n * 2\n")
+    world.edit("pkg/core.py", "helper", "ident")
+    world.edit("pkg/core.py", "helper(1)", "ident(1)")
+    world.index()
+    assert world.status(lid, live=False) == "orphaned"
+    with env.store(world.store) as con:
+        assert L.reanchor_proposals(con.cursor(), "fx") == []
+
+
+def test_deleted_file_orphans_its_lessons(world):
+    lid = world.remember("helper must stay pure", [HELPER])["id"]
+    (world.root / "pkg" / "util.py").unlink()
+    assert world.status(lid, live=True) == "orphaned"
+
+
+def test_worst_anchor_wins(world):
+    lid = world.remember("start and make both build an Engine", [START, MAKE])["id"]
+    world.edit("pkg/core.py", "    return Engine()", "    return Engine()  # changed\n    x = 1")
+    assert world.both(lid) == ("stale", "stale")
+
+
+# ---- hook retrieval ------------------------------------------------------------------------
+
+def _lines(world, fqn):
+    with env.store(world.store) as con:
+        cur = con.cursor()
+        cur.execute("MATCH (s:Symbol {fqn: $f}) RETURN s.start_line AS a, s.end_line AS b", {"f": fqn})
+        r = cur.fetchall()[0]
+    return [[r["a"], r["b"]]]
+
+
+def test_edit_surfaces_caller_and_callee_lessons_one_way(world):
+    on_start = world.remember("start must call step before helper", [START])["id"]
+    on_fail = world.remember("fail raises ValueError, not RuntimeError", [FAIL])["id"]
+    on_make = world.remember("make returns a fresh Engine every call", [MAKE])["id"]
+    got = {p.id: p for p in world.pointers("pkg/core.py", _lines(world, STEP))}
+    assert set(got) == {on_start, on_fail}  # make is in the same file but not a caller or callee of step
+    assert (got[on_start].dir, got[on_start].hops) == ("caller", 1)
+    assert (got[on_fail].dir, got[on_fail].hops) == ("callee", 1)
+    assert on_make not in got
+
+
+def test_enclosing_class_contributes_its_own_lessons_but_no_walk(world):
+    on_class = world.remember("Engine subclasses must call super().__init__", ["pkg/core.py::Engine"])["id"]
+    world.remember("make returns a fresh Engine every call", [MAKE])  # a caller of the class, not of step
+    got = {p.id: p for p in world.pointers("pkg/core.py", _lines(world, STEP))}
+    assert set(got) == {on_class} and got[on_class].dir == "inside" and got[on_class].score == 0.5
+    assert got[on_class].line().startswith(f"{on_class}  pitfall  [fresh; inside Engine]")
+
+
+def test_lesson_on_the_edited_symbol_ranks_first(world):
+    on_step = world.remember("step must not swallow fail", [STEP])["id"]
+    world.remember("fail raises ValueError, not RuntimeError", [FAIL])
+    got = world.pointers("pkg/core.py", _lines(world, STEP))
+    assert got[0].id == on_step and got[0].hops == 0 and got[0].score == 1.0
+
+
+def test_two_hop_callee_is_reached_from_start(world):
+    on_fail = world.remember("fail raises ValueError, not RuntimeError", [FAIL])["id"]
+    got = {p.id: p for p in world.pointers("pkg/core.py", _lines(world, START))}
+    assert (got[on_fail].dir, got[on_fail].hops) == ("callee", 2)
+
+
+def test_whole_file_read_returns_only_lessons_anchored_in_the_file(world):
+    on_start = world.remember("start must call step before helper", [START])["id"]
+    world.remember("fail raises ValueError, not RuntimeError", [FAIL])
+    on_file = world.remember("core.py is the only place Engine is built", ["pkg/core.py"])["id"]
+    assert {p.id for p in world.pointers("pkg/core.py", None)} == {on_start, on_file}
+
+
+def test_live_seeding_uses_current_line_numbers(world):
+    on_step = world.remember("step must not swallow fail", [STEP])["id"]
+    old = _lines(world, STEP)
+    world.edit("pkg/core.py", "class Engine(B):", "\n\n\n\n\n\n\n\n\n\nclass Engine(B):")
+    shifted = [[old[0][0] + 10, old[0][1] + 10]]
+    assert on_step in {p.id for p in world.pointers("pkg/core.py", shifted)}
+    assert on_step not in {p.id for p in world.pointers("pkg/core.py", old)}
+
+
+def test_pointer_line_format(world):
+    lid = world.remember("fail raises ValueError, not RuntimeError", [FAIL], kind="fact", polarity="do")["id"]
+    p = {p.id: p for p in world.pointers("pkg/core.py", _lines(world, STEP))}[lid]
+    assert p.line() == f"{lid}  fact  [fresh; callee Base.fail, 1 hop]  fail raises ValueError, not RuntimeError"
+
+
+# ---- writes --------------------------------------------------------------------------------
+
+def test_remember_dedupes_same_text_same_targets(world):
+    a = world.remember("start must call step before helper", [START])
+    b = world.remember("Start must call step before helper!", [START])
+    assert b == {"id": a["id"], "action": "reinforced", "anchors": ["Engine.start"]}
+    c = world.remember("start must call step before helper", [START, MAKE])
+    assert c["action"] == "created"
+
+
+def test_remember_rejects_bad_input(world):
+    with pytest.raises(L.LessonError, match="no symbol or file"):
+        world.remember("x", ["pkg/nope.py::gone"])
+    with pytest.raises(L.LessonError, match="at least one anchor"):
+        world.remember("x", [])
+    with pytest.raises(L.LessonError, match="chars"):
+        world.remember("x" * 300, [START])
+    with pytest.raises(L.LessonError, match="kind"):
+        world.remember("x", [START], kind="vibe")
+
+
+def test_remember_accepts_a_unique_scope(world):
+    assert world.remember("step calls fail", ["Engine.step"])["anchors"] == ["Engine.step"]
+
+
+def test_supersede_replaces_and_hides_the_old_lesson(world):
+    old = world.remember("fail raises RuntimeError", [FAIL])["id"]
+    with env.store(world.store, write=True) as con:
+        new = L.supersede(con, old, "fail raises ValueError, not RuntimeError")
+    got = {p.id for p in world.pointers("pkg/core.py", _lines(world, STEP))}
+    assert new["id"] in got and old not in got
+    with env.store(world.store) as con:
+        assert L.lesson(con.cursor(), new["id"])["supersedes"] == [old]
+
+
+def test_feedback_wrong_retires(world):
+    lid = world.remember("fail raises RuntimeError", [FAIL])["id"]
+    with env.store(world.store, write=True) as con:
+        assert L.feedback(con, lid, "wrong", session="s1", note="it raises ValueError")["state"] == "retired"
+    assert lid not in {p.id for p in world.pointers("pkg/core.py", _lines(world, STEP))}
+
+
+def test_lessons_survive_reindex_and_sweep(world):
+    lid = world.remember("start must call step before helper", [START])["id"]
+    world.index()
+    world.index()
+    assert world.status(lid, live=False) == "fresh"

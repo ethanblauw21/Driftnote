@@ -9,6 +9,10 @@ DDL = [
     "CREATE CONSTRAINT lesson_id IF NOT EXISTS FOR (n:Lesson) REQUIRE n.id IS UNIQUE",
     "CREATE CONSTRAINT session_id IF NOT EXISTS FOR (n:Session) REQUIRE n.id IS UNIQUE",
     "CREATE CONSTRAINT toolcall_id IF NOT EXISTS FOR (n:ToolCall) REQUIRE n.id IS UNIQUE",
+    # Anchors are not :Code, so the ingest sweep never deletes them; see docs/lessons-design.md.
+    "CREATE CONSTRAINT anchor_id IF NOT EXISTS FOR (n:Anchor) REQUIRE n.id IS UNIQUE",
+    "CREATE INDEX anchor_repo IF NOT EXISTS FOR (n:Anchor) ON (n.repo)",
+    "CREATE INDEX lesson_state IF NOT EXISTS FOR (n:Lesson) ON (n.state)",
     "CREATE INDEX code_repo IF NOT EXISTS FOR (n:Code) ON (n.repo)",
     "CREATE INDEX file_path IF NOT EXISTS FOR (n:File) ON (n.path)",
     "CREATE INDEX symbol_name IF NOT EXISTS FOR (n:Symbol) ON (n.name)",

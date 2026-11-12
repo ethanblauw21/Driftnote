@@ -17,7 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import EXTRACTOR_VERSION
-from ..hashing import HASH_FORMULA, edge_key, external_id, file_id, name_tokens, body_tokens, symbol_id, unresolved_id
+from ..hashing import (HASH_FORMULA, body_tokens, edge_key, external_id, file_id, name_tokens, shape_hash,
+                       symbol_id, unresolved_id)
 from . import python, typescript
 from .model import Binding, FileFacts, Ref, Sym
 
@@ -310,6 +311,9 @@ def extract_repo(root: Path, repo: str, url: str = "", include: list[str] | None
     own_repo = bool(top) and Path(top).resolve() == root.resolve()
     head = (_git(root, "rev-parse", "HEAD") or "").strip() if own_repo else ""
     paths = list_files(root, include)
+    # Stat before reading: if a file changes in between, the stored stat is older than the content and the
+    # next freshness check re-reads it, instead of trusting a stat that postdates the bytes we parsed.
+    stats = {p: (root / p).stat() for p in paths}
     facts = [FRONTENDS[Path(p).suffix](p, (root / p).read_bytes()) for p in paths]
     mods = _Modules(paths)
     for f in facts:
@@ -334,7 +338,10 @@ def extract_repo(root: Path, repo: str, url: str = "", include: list[str] | None
 
     for f in facts:
         fid = file_id(repo, f.path)
-        ex.files.append({"id": fid, "repo": repo, "path": f.path, "lang": f.lang, "content_hash": f.content_hash})
+        st = stats[f.path]
+        # mtime/size are tier 1 of the lazy freshness check (lessons.live): a stat that matches skips the read.
+        ex.files.append({"id": fid, "repo": repo, "path": f.path, "lang": f.lang, "content_hash": f.content_hash,
+                         "mtime_ns": st.st_mtime_ns, "size": st.st_size})
         E["CONTAINS"].append({"src": repo, "dst": fid, "key": edge_key("CONTAINS", repo, fid, f.path, 0)})
         for s in f.symbols:
             sid = symbol_id(repo, f.path, s.scope)
@@ -343,6 +350,7 @@ def extract_repo(root: Path, repo: str, url: str = "", include: list[str] | None
                 "kind": s.kind, "name": s.name, "name_tokens": name_tokens(s.name),
                 "scope_tokens": name_tokens(s.scope.split("#")[0]), "body_tokens": body_tokens(s.body), "doc": s.doc,
                 "start_line": s.start_line, "end_line": s.end_line, "body_hash": s.body_hash,
+                "shape_hash": shape_hash(s.body, s.name),
             })
             ex.bodies[sid] = s.body
             E["DEFINES"].append({"src": fid, "dst": sid, "key": edge_key("DEFINES", fid, sid, f.path, s.start_line)})

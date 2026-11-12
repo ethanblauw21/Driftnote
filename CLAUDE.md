@@ -18,7 +18,19 @@ measured results and the next-steps list live in `docs/decisions.md`; read it be
 - **Held-out repos** (`heldout = true` in `benchmarks/repos.toml`) are for final numbers only. Never tune on them;
   `relatehack eval` refuses them without `--heldout`.
 - Subprocesses: `stdin=DEVNULL` and `CREATE_NO_WINDOW` on Windows (see `extract._no_window`).
-- After changing any MCP tool, rerun the MCP Inspector 2.8.0 pass and refresh `tests/inspector/`.
+- After changing any MCP tool, rerun the MCP Inspector 2.8.0 pass: `.venv/Scripts/python scripts/inspector.py`
+  (`--check` compares only). It refreshes `tests/inspector/`.
+- **Never hold a Relate store open between operations** in anything that runs alongside an agent (MCP servers,
+  the hook). Relate locks per process; use `env.store(...)` per call.
+
+## Lessons while working on this repo (dogfooding)
+
+If the `relatehack-lessons` MCP tools are available (`docs/dogfooding.md`):
+- When you make a mistake, hit surprising behaviour, or the user corrects you about specific code, call
+  `remember`: one line, anchored to the symbols it's about. Use `reindex` first if the code is new this turn.
+- When the hook shows a lesson that changed what you did, send `feedback helped`. Send `wrong` if it's false, or
+  `supersede` it if you know the correct version.
+- Don't write lessons about the task in hand, only about how the code behaves.
 
 ## Commands
 
@@ -30,6 +42,9 @@ uv pip install --python .venv -e ".[dev]"
 .venv/Scripts/relatehack index --pinned click --store <scratch>.rl         # --embedder hash:32 skips the ~2 min model run
 .venv/Scripts/relatehack eval --store <scratch>.rl --save <name>           # dev repos, 4 arms -> benchmarks/results/
 RELATEHACK_STORE=<scratch>.rl .venv/Scripts/relatehack-mcp                 # stdio MCP server
+.venv/Scripts/relatehack setup-claude                                      # dogfood: index + hook config
+.venv/Scripts/relatehack lessons --store .relatehack/graph.rl              # list lessons
+.venv/Scripts/relatehack lessons <path> --lines 40-55 --store ...          # what the hook would show
 ```
 
 Keep `.rl` stores in a scratch folder; `*.rl` is gitignored except `store/*.rl`.
@@ -37,7 +52,8 @@ Keep `.rl` stores in a scratch folder; `*.rl` is gitignored except `store/*.rl`.
 ## Architecture
 
 Pipeline: `extract` → `store.ingest` → `store.invariants` → `embed` → (`search` | `evalcode` | `mcp_server`).
-`cli.py` wires them together.
+Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent hook) and `lessons_mcp` (write tools).
+`cli.py` wires them together. The design is in `docs/lessons-design.md`.
 
 - **Extract** (`src/relatehack/extract/`). The per-language front-ends (`python.py`, `typescript.py`) emit only
   per-file facts: symbols, import bindings and raw references (`model.py`). All cross-file work happens in
@@ -71,6 +87,18 @@ Pipeline: `extract` → `store.ingest` → `store.invariants` → `embed` → (`
   - Gold fqns are checked against the store before every run.
   - Changing the symbol properties or the extractor means bumping `EXTRACTOR_VERSION` and rebuilding stores.
   - The fulltext index's field list only applies to a fresh store, because the DDL uses `IF NOT EXISTS`.
+- **Lessons** (`lessons.py`). `(:Lesson)-[:ANCHORED]->(:Anchor)-[:ON]->(:Symbol|:File)`. The Anchor is its own
+  node so the sweep's `DETACH DELETE` only cuts `ON`, and the lesson shows as `orphaned` instead of vanishing.
+  - Freshness (`fresh | drifted | stale | orphaned`) is derived at read time. `Live` overlays the working tree in
+    three tiers: (mtime, size), then file hash, then a parse. It never writes.
+  - Drift: a callee within 2 proven hops has `body_changed_at` > the lesson's `created_at`. Ingest sets
+    `body_changed_at` in `ON MATCH SET`, before `n += r` overwrites the hash.
+  - `for_location` seeds from line ranges only: innermost symbols get one-way CALLS walks (callers of callers,
+    callees of callees), and enclosing symbols contribute only their own lessons.
+  - Renames are re-anchored by `shape_hash` (the body with its own name masked) and moves by `body_hash`, as
+    proposals only.
+- **Hook** (`hook.py`). The agent-neutral core plus a Claude Code adapter (`relatehack-hook claude-code`). Fails
+  open: any error or a busy store means no output and exit 0. It never loads the embedder.
 - **MCP** (`mcp_server.py`). Fixed-Cypher, read-only template tools return rows plus `path:start-end` citations.
   Bad input raises `ToolError` (so the client sees `isError`). Config comes from flags or the
   `RELATEHACK_STORE` / `RELATEHACK_EMBEDDER` / `RELATEHACK_ROOTS` env vars, because Inspector takes `--store` as
