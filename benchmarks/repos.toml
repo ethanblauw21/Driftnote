@@ -1,0 +1,31 @@
+# Public repos pinned by commit. Cloned into .cache/repos/<name> by `relatehack fetch`.
+# dev set (from the indexer's eval design).
+
+[click]
+url = "https://github.com/pallets/click.git"
+commit = "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1"  # 8.5.1
+include = ["src/"]
+
+[p-queue]
+url = "https://github.com/sindresorhus/p-queue.git"
+commit = "70518bfadac2dadb63aa6428fd2788500add4436"  # v9.3.5
+include = ["source/"]
+
+[zustand]
+url = "https://github.com/pmndrs/zustand.git"
+commit = "32a3698e95ad4bf494cfe79849570ad6ea58a1ae"  # v5.0.9
+include = ["src/"]
+
+# held-out set: never used while tuning. Run only for the final numbers.
+
+[lru-cache]
+url = "https://github.com/isaacs/node-lru-cache.git"
+commit = "7e71a1f3babdc68dfbadde91f28eaeea919dad9b"  # v11.5.3
+include = ["src/"]
+heldout = true
+
+[bullmq]
+url = "https://github.com/taskforcesh/bullmq.git"
+commit = "10dc93c59790cfffb117624311ca3983172955a8"  # v6.3.9
+include = ["src/"]
+heldout = true

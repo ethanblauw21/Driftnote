@@ -1,0 +1,32 @@
+{
+  "_note": "Authored from Python semantics, not from parser output. Never edit to match the extractor.",
+  "symbols": [
+    ["pkg/core.py::Engine", "class"],
+    ["pkg/core.py::Engine.start", "method"],
+    ["pkg/core.py::Engine.step", "method"],
+    ["pkg/core.py::make", "function"],
+    ["pkg/util.py::Base", "class"],
+    ["pkg/util.py::Base.fail", "method"],
+    ["pkg/util.py::helper", "function"],
+    ["pkg/util.py::unknown_caller", "function"],
+    ["app.py::main", "function"]
+  ],
+  "edges": [
+    ["EXTENDS", "pkg/core.py::Engine", "B", "pkg/util.py::Base"],
+    ["CALLS", "pkg/core.py::Engine.start", "self.step", "pkg/core.py::Engine.step"],
+    ["CALLS", "pkg/core.py::Engine.start", "helper", "pkg/util.py::helper"],
+    ["CALLS", "pkg/core.py::Engine.step", "json.dumps", "ext:json#dumps"],
+    ["CALLS", "pkg/core.py::Engine.step", "print", "ext:builtins#print"],
+    ["CALLS", "pkg/core.py::Engine.step", "self.fail", "pkg/util.py::Base.fail"],
+    ["CALLS", "pkg/core.py::make", "Engine", "pkg/core.py::Engine"],
+    ["CALLS", "pkg/util.py::Base.fail", "ValueError", "ext:builtins#ValueError"],
+    ["CALLS", "pkg/util.py::unknown_caller", "x.anything", "unresolved"],
+    ["CALLS", "app.py::main", "Engine", "pkg/core.py::Engine"],
+    ["CALLS", "app.py::main", "e.start", "unresolved"],
+    ["CALLS", "app.py::main", "pkg.core.make", "pkg/core.py::make"],
+    ["IMPORTS", "pkg/__init__.py", ".core", "pkg/core.py"],
+    ["IMPORTS", "pkg/core.py", "json", "ext:json"],
+    ["IMPORTS", "pkg/core.py", ".util", "pkg/util.py"],
+    ["IMPORTS", "app.py", "pkg", "pkg/__init__.py"]
+  ]
+}

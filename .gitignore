@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+# pinned public repos are cloned here, never committed
+.cache/
+# scratch stores; the one committed store is listed in the README
+*.rl
+!store/*.rl

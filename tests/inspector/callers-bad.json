@@ -1,0 +1,1 @@
+{"result":{"content":[{"type":"text","text":"Error executing tool callers: 'size' matches 2+ symbols; pass one fqn: lib/shapes.py::Square.size, lib/shapes.py::Square.size#2"}],"isError":true}}

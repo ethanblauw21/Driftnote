@@ -1,0 +1,1 @@
+{"result":{"content":[{"type":"text","text":"{\n  \"fqn\": \"lib/shapes.py::Square.unit\",\n  \"repo\": \"fx\",\n  \"kind\": \"method\",\n  \"doc\": \"\",\n  \"id\": \"sym:385b5c20cc934e71cd1104e2\",\n  \"cite\": \"lib/shapes.py:30-32\",\n  \"calls_out\": 1,\n  \"calls_in\": 2,\n  \"parent\": \"lib/shapes.py::Square\"\n}"}],"isError":false}}

@@ -1,0 +1,1 @@
+{"result":{"content":[{"type":"text","text":"Error executing tool find_symbol: arm must be one of ('vector', 'lexical', 'fused', 'graph')"}],"isError":true}}

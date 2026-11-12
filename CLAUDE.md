@@ -1,0 +1,77 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Relate hackathon entry (deadline 2026-12-11 18:00 PST, submit 12-10). Code graph + code-anchored lessons in one
+embedded Relate `.rl` file. The kickoff brief and source lessons live outside this repo (read-only). Decisions,
+measured results and the next-steps list live in `docs/decisions.md`; read it before changing retrieval or the schema.
+
+## Rules that are easy to break
+
+- **No employer or customer data, names or content** anywhere: fixtures, demo, eval, docs. Public repos only.
+- **Clean-room.** codebase-indexer, segmem, claude-conductor, arming-room are inspiration only; copy no code.
+- **Relate is pinned to 1.0.1.** Open stores only through `relatehack.env.connect` (it sets `RELATE_TELEMETRY=0`
+  and `DO_NOT_TRACK=1`). Any Relate CLI call needs both env vars too.
+- **Every number in docs is labelled measured, modelled or judged.**
+- Conformance fixtures (`tests/conformance/*/expected.json`) are authored from language semantics. Never edit one to
+  match the extractor; fix the extractor or record the disagreement in `docs/decisions.md`.
+- **Held-out repos** (`heldout = true` in `benchmarks/repos.toml`) are for final numbers only. Never tune on them;
+  `relatehack eval` refuses them without `--heldout`.
+- Subprocesses: `stdin=DEVNULL` and `CREATE_NO_WINDOW` on Windows (see `extract._no_window`).
+- After changing any MCP tool, rerun the MCP Inspector 2.8.0 pass and refresh `tests/inspector/`.
+
+## Commands
+
+```
+uv pip install --python .venv -e ".[dev]"
+.venv/Scripts/python -m pytest -q
+.venv/Scripts/python -m pytest -q tests/test_mcp.py -k callers            # one test
+.venv/Scripts/relatehack fetch [names]                                     # clone pinned repos into .cache/repos/
+.venv/Scripts/relatehack index --pinned click --store <scratch>.rl         # --embedder hash:32 skips the ~2 min model run
+.venv/Scripts/relatehack eval --store <scratch>.rl --save <name>           # dev repos, 4 arms -> benchmarks/results/
+RELATEHACK_STORE=<scratch>.rl .venv/Scripts/relatehack-mcp                 # stdio MCP server
+```
+
+Keep `.rl` stores in a scratch folder; `*.rl` is gitignored except `store/*.rl`.
+
+## Architecture
+
+Pipeline: `extract` → `store.ingest` → `store.invariants` → `embed` → (`search` | `evalcode` | `mcp_server`).
+`cli.py` wires them together.
+
+- **Extract** (`src/relatehack/extract/`). The per-language front-ends (`python.py`, `typescript.py`) emit only
+  per-file facts: symbols, import bindings and raw references (`model.py`). All cross-file work happens in
+  `__init__.py`. `_Modules` maps import specifiers to files, `_Resolver` turns refs into edges, and
+  `extract_repo` builds node and edge rows.
+  - A call becomes an edge to a Symbol only when exactly one target is provable (confidence 0.9–1.0).
+  - Library and builtin calls go to `:External` nodes.
+  - Everything else is an `:Unresolved` node. The bare-name fallback is the exception: it gives confidence 0.5
+    and `resolved=false`.
+  - Receiver-unknown `x.foo()` stays unresolved by design.
+- **Identity.** Every code node carries the `:Code` super-label with a unique `id`, so edge loads match both ends
+  without knowing their kind.
+  - A symbol's id is a hash of (repo, path, scope), so it survives an edit.
+  - `body_hash` ignores whitespace and position, and drives incremental re-embedding.
+  - Edges MERGE on a `key`, which allows one relationship per edge key.
+- **Ingest** (`store/`). The DDL runs first, then MERGE per element. A sweep then deletes everything not stamped
+  with this run's uuid token. It sweeps by run token, not snapshot id, so re-indexing the same commit still
+  removes stale edges. `invariants.check` runs after every load and must come back empty.
+- **Embed** (`embed.py`). `Embedder` protocol with two implementations: `JinaCode` (jina-v2-base-code via
+  fastembed, 768-dim) and `HashEmbedder` (tests).
+  - One `(:EmbedConfig)` node pins the model and dim, and the store refuses a second model.
+  - Tokenizer truncation is set to 512 by hand. Without it, ONNX tries to allocate tens of GB.
+- **Search** (`search.py`). The arms are `vector`, `lexical` (fulltext over pre-split name, scope, body tokens and
+  doc), `fused` (RRF over ranks only) and `graph` (fused + 1-hop CALLS neighbours).
+  - Vector is the default because it measured best.
+  - Relate's fulltext keeps stopwords and doesn't split camelCase, so `lexical_query` handles both.
+  - A WHERE after `queryNodes` filters after the top-k cut, so filtered vector queries over-fetch.
+- **Eval** (`evalcode.py`). It computes MRR@10 per arm on `benchmarks/gold/<repo>.jsonl` with a paired bootstrap
+  CI95, reported separately for NAMED and DESCRIBED queries. Each result is stamped with the model, dim, extractor
+  version and git SHA.
+  - Gold fqns are checked against the store before every run.
+  - Changing the symbol properties or the extractor means bumping `EXTRACTOR_VERSION` and rebuilding stores.
+  - The fulltext index's field list only applies to a fresh store, because the DDL uses `IF NOT EXISTS`.
+- **MCP** (`mcp_server.py`). Fixed-Cypher, read-only template tools return rows plus `path:start-end` citations.
+  Bad input raises `ToolError` (so the client sees `isError`). Config comes from flags or the
+  `RELATEHACK_STORE` / `RELATEHACK_EMBEDDER` / `RELATEHACK_ROOTS` env vars, because Inspector takes `--store` as
+  its own flag.

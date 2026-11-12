@@ -1,0 +1,35 @@
+{
+  "_note": "Authored from TypeScript semantics, not from parser output. Never edit to match the extractor.",
+  "symbols": [
+    ["src/queue.ts::Queue", "class"],
+    ["src/queue.ts::Queue.push", "method"],
+    ["src/queue.ts::Queue.drain", "method"],
+    ["src/queue.ts::makeQueue", "function"],
+    ["src/util.ts::Opts", "interface"],
+    ["src/util.ts::clamp", "function"],
+    ["src/util.ts::twice", "function"],
+    ["src/app.ts::run", "function"]
+  ],
+  "edges": [
+    ["EXTENDS", "src/queue.ts::Queue", "EventEmitter", "ext:eventemitter3#EventEmitter"],
+    ["IMPLEMENTS", "src/queue.ts::Queue", "Opts", "src/util.ts::Opts"],
+    ["CALLS", "src/queue.ts::Queue.push", "this.#items.push", "unresolved"],
+    ["CALLS", "src/queue.ts::Queue.push", "clamp", "src/util.ts::clamp"],
+    ["CALLS", "src/queue.ts::Queue.push", "this.emit", "unresolved"],
+    ["CALLS", "src/queue.ts::Queue.drain", "this.push", "src/queue.ts::Queue.push"],
+    ["CALLS", "src/queue.ts::Queue.drain", "console.log", "ext:global#console.log"],
+    ["CALLS", "src/queue.ts::makeQueue", "Queue", "src/queue.ts::Queue"],
+    ["CALLS", "src/util.ts::clamp", "Math.max", "ext:global#Math.max"],
+    ["CALLS", "src/util.ts::twice", "clamp", "src/util.ts::clamp"],
+    ["CALLS", "src/app.ts::run", "makeQueue", "src/queue.ts::makeQueue"],
+    ["CALLS", "src/app.ts::run", "q.push", "unresolved"],
+    ["CALLS", "src/app.ts::run", "util.twice", "src/util.ts::twice"],
+    ["CALLS", "src/app.ts::run", "Queue", "src/queue.ts::Queue"],
+    ["IMPORTS", "src/index.ts", "./queue.js", "src/queue.ts"],
+    ["IMPORTS", "src/index.ts", "./util.js", "src/util.ts"],
+    ["IMPORTS", "src/queue.ts", "eventemitter3", "ext:eventemitter3"],
+    ["IMPORTS", "src/queue.ts", "./util.js", "src/util.ts"],
+    ["IMPORTS", "src/app.ts", "./queue.js", "src/queue.ts"],
+    ["IMPORTS", "src/app.ts", "./index.js", "src/index.ts"]
+  ]
+}

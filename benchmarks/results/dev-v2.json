@@ -1,0 +1,2093 @@
+{
+ "stamp": {
+  "git_sha": "uncommitted+dirty",
+  "extractor_version": "2",
+  "relate_db": "1.0.1",
+  "embed_model": "jinaai/jina-embeddings-v2-base-code",
+  "embed_dim": 768,
+  "query_prefix": "",
+  "rrf_k": 60,
+  "k": 10,
+  "at": "2026-11-12T16:03:43"
+ },
+ "baseline": "vector",
+ "groups": {
+  "click/NAMED": {
+   "n": 30,
+   "vector": {
+    "mrr": 0.719,
+    "hit@10": 0.9
+   },
+   "lexical": {
+    "mrr": 0.826,
+    "hit@10": 1.0,
+    "delta": 0.107,
+    "ci95": [
+     -0.034,
+     0.256
+    ],
+    "up": 8,
+    "down": 4
+   },
+   "fused": {
+    "mrr": 0.787,
+    "hit@10": 0.967,
+    "delta": 0.069,
+    "ci95": [
+     -0.024,
+     0.169
+    ],
+    "up": 7,
+    "down": 1
+   },
+   "graph": {
+    "mrr": 0.486,
+    "hit@10": 1.0,
+    "delta": -0.233,
+    "ci95": [
+     -0.414,
+     -0.042
+    ],
+    "up": 7,
+    "down": 15
+   }
+  },
+  "click/DESCRIBED": {
+   "n": 35,
+   "vector": {
+    "mrr": 0.358,
+    "hit@10": 0.743
+   },
+   "lexical": {
+    "mrr": 0.116,
+    "hit@10": 0.286,
+    "delta": -0.242,
+    "ci95": [
+     -0.355,
+     -0.138
+    ],
+    "up": 2,
+    "down": 22
+   },
+   "fused": {
+    "mrr": 0.281,
+    "hit@10": 0.571,
+    "delta": -0.077,
+    "ci95": [
+     -0.203,
+     0.04
+    ],
+    "up": 9,
+    "down": 15
+   },
+   "graph": {
+    "mrr": 0.272,
+    "hit@10": 0.514,
+    "delta": -0.086,
+    "ci95": [
+     -0.24,
+     0.068
+    ],
+    "up": 9,
+    "down": 18
+   }
+  },
+  "click/ALL": {
+   "n": 65,
+   "vector": {
+    "mrr": 0.525,
+    "hit@10": 0.815
+   },
+   "lexical": {
+    "mrr": 0.444,
+    "hit@10": 0.615,
+    "delta": -0.081,
+    "ci95": [
+     -0.178,
+     0.018
+    ],
+    "up": 10,
+    "down": 26
+   },
+   "fused": {
+    "mrr": 0.515,
+    "hit@10": 0.754,
+    "delta": -0.01,
+    "ci95": [
+     -0.093,
+     0.07
+    ],
+    "up": 16,
+    "down": 16
+   },
+   "graph": {
+    "mrr": 0.371,
+    "hit@10": 0.738,
+    "delta": -0.154,
+    "ci95": [
+     -0.275,
+     -0.031
+    ],
+    "up": 16,
+    "down": 33
+   }
+  },
+  "p-queue/NAMED": {
+   "n": 15,
+   "vector": {
+    "mrr": 0.783,
+    "hit@10": 0.933
+   },
+   "lexical": {
+    "mrr": 0.601,
+    "hit@10": 0.933,
+    "delta": -0.183,
+    "ci95": [
+     -0.373,
+     0.0
+    ],
+    "up": 2,
+    "down": 6
+   },
+   "fused": {
+    "mrr": 0.722,
+    "hit@10": 0.933,
+    "delta": -0.061,
+    "ci95": [
+     -0.194,
+     0.072
+    ],
+    "up": 2,
+    "down": 4
+   },
+   "graph": {
+    "mrr": 0.23,
+    "hit@10": 0.867,
+    "delta": -0.553,
+    "ci95": [
+     -0.719,
+     -0.376
+    ],
+    "up": 1,
+    "down": 12
+   }
+  },
+  "p-queue/DESCRIBED": {
+   "n": 20,
+   "vector": {
+    "mrr": 0.539,
+    "hit@10": 0.75
+   },
+   "lexical": {
+    "mrr": 0.372,
+    "hit@10": 0.65,
+    "delta": -0.167,
+    "ci95": [
+     -0.396,
+     0.081
+    ],
+    "up": 4,
+    "down": 10
+   },
+   "fused": {
+    "mrr": 0.51,
+    "hit@10": 0.7,
+    "delta": -0.029,
+    "ci95": [
+     -0.217,
+     0.149
+    ],
+    "up": 5,
+    "down": 5
+   },
+   "graph": {
+    "mrr": 0.333,
+    "hit@10": 0.75,
+    "delta": -0.206,
+    "ci95": [
+     -0.416,
+     0.005
+    ],
+    "up": 5,
+    "down": 8
+   }
+  },
+  "p-queue/ALL": {
+   "n": 35,
+   "vector": {
+    "mrr": 0.644,
+    "hit@10": 0.829
+   },
+   "lexical": {
+    "mrr": 0.47,
+    "hit@10": 0.771,
+    "delta": -0.174,
+    "ci95": [
+     -0.33,
+     -0.008
+    ],
+    "up": 6,
+    "down": 16
+   },
+   "fused": {
+    "mrr": 0.601,
+    "hit@10": 0.8,
+    "delta": -0.043,
+    "ci95": [
+     -0.165,
+     0.078
+    ],
+    "up": 7,
+    "down": 9
+   },
+   "graph": {
+    "mrr": 0.289,
+    "hit@10": 0.8,
+    "delta": -0.355,
+    "ci95": [
+     -0.5,
+     -0.201
+    ],
+    "up": 6,
+    "down": 20
+   }
+  },
+  "zustand/NAMED": {
+   "n": 20,
+   "vector": {
+    "mrr": 0.782,
+    "hit@10": 0.95
+   },
+   "lexical": {
+    "mrr": 0.617,
+    "hit@10": 0.9,
+    "delta": -0.165,
+    "ci95": [
+     -0.323,
+     -0.008
+    ],
+    "up": 2,
+    "down": 9
+   },
+   "fused": {
+    "mrr": 0.676,
+    "hit@10": 0.95,
+    "delta": -0.106,
+    "ci95": [
+     -0.239,
+     0.03
+    ],
+    "up": 2,
+    "down": 7
+   },
+   "graph": {
+    "mrr": 0.542,
+    "hit@10": 0.95,
+    "delta": -0.24,
+    "ci95": [
+     -0.401,
+     -0.055
+    ],
+    "up": 2,
+    "down": 13
+   }
+  },
+  "zustand/DESCRIBED": {
+   "n": 25,
+   "vector": {
+    "mrr": 0.567,
+    "hit@10": 0.88
+   },
+   "lexical": {
+    "mrr": 0.265,
+    "hit@10": 0.48,
+    "delta": -0.302,
+    "ci95": [
+     -0.484,
+     -0.111
+    ],
+    "up": 2,
+    "down": 17
+   },
+   "fused": {
+    "mrr": 0.396,
+    "hit@10": 0.76,
+    "delta": -0.171,
+    "ci95": [
+     -0.338,
+     -0.012
+    ],
+    "up": 7,
+    "down": 10
+   },
+   "graph": {
+    "mrr": 0.292,
+    "hit@10": 0.8,
+    "delta": -0.276,
+    "ci95": [
+     -0.419,
+     -0.135
+    ],
+    "up": 3,
+    "down": 17
+   }
+  },
+  "zustand/ALL": {
+   "n": 45,
+   "vector": {
+    "mrr": 0.663,
+    "hit@10": 0.911
+   },
+   "lexical": {
+    "mrr": 0.422,
+    "hit@10": 0.667,
+    "delta": -0.241,
+    "ci95": [
+     -0.373,
+     -0.114
+    ],
+    "up": 4,
+    "down": 26
+   },
+   "fused": {
+    "mrr": 0.521,
+    "hit@10": 0.844,
+    "delta": -0.142,
+    "ci95": [
+     -0.255,
+     -0.032
+    ],
+    "up": 9,
+    "down": 17
+   },
+   "graph": {
+    "mrr": 0.403,
+    "hit@10": 0.867,
+    "delta": -0.26,
+    "ci95": [
+     -0.37,
+     -0.152
+    ],
+    "up": 5,
+    "down": 30
+   }
+  },
+  "pooled/NAMED": {
+   "n": 65,
+   "vector": {
+    "mrr": 0.753,
+    "hit@10": 0.923
+   },
+   "lexical": {
+    "mrr": 0.71,
+    "hit@10": 0.954,
+    "delta": -0.043,
+    "ci95": [
+     -0.14,
+     0.057
+    ],
+    "up": 12,
+    "down": 19
+   },
+   "fused": {
+    "mrr": 0.738,
+    "hit@10": 0.954,
+    "delta": -0.015,
+    "ci95": [
+     -0.086,
+     0.056
+    ],
+    "up": 11,
+    "down": 12
+   },
+   "graph": {
+    "mrr": 0.444,
+    "hit@10": 0.954,
+    "delta": -0.309,
+    "ci95": [
+     -0.414,
+     -0.196
+    ],
+    "up": 10,
+    "down": 40
+   }
+  },
+  "pooled/DESCRIBED": {
+   "n": 80,
+   "vector": {
+    "mrr": 0.469,
+    "hit@10": 0.787
+   },
+   "lexical": {
+    "mrr": 0.227,
+    "hit@10": 0.438,
+    "delta": -0.242,
+    "ci95": [
+     -0.341,
+     -0.142
+    ],
+    "up": 8,
+    "down": 49
+   },
+   "fused": {
+    "mrr": 0.375,
+    "hit@10": 0.662,
+    "delta": -0.094,
+    "ci95": [
+     -0.184,
+     -0.008
+    ],
+    "up": 21,
+    "down": 30
+   },
+   "graph": {
+    "mrr": 0.293,
+    "hit@10": 0.662,
+    "delta": -0.176,
+    "ci95": [
+     -0.271,
+     -0.078
+    ],
+    "up": 17,
+    "down": 43
+   }
+  },
+  "pooled/ALL": {
+   "n": 145,
+   "vector": {
+    "mrr": 0.596,
+    "hit@10": 0.848
+   },
+   "lexical": {
+    "mrr": 0.443,
+    "hit@10": 0.669,
+    "delta": -0.153,
+    "ci95": [
+     -0.225,
+     -0.082
+    ],
+    "up": 20,
+    "down": 68
+   },
+   "fused": {
+    "mrr": 0.538,
+    "hit@10": 0.793,
+    "delta": -0.059,
+    "ci95": [
+     -0.119,
+     -0.002
+    ],
+    "up": 32,
+    "down": 42
+   },
+   "graph": {
+    "mrr": 0.361,
+    "hit@10": 0.793,
+    "delta": -0.235,
+    "ci95": [
+     -0.311,
+     -0.159
+    ],
+    "up": 27,
+    "down": 83
+   }
+  }
+ },
+ "per_query": [
+  {
+   "repo": "click",
+   "id": "click-N01",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 1,
+    "fused": 8,
+    "graph": 10
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N02",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N03",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 2,
+    "fused": 2,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N04",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 5,
+    "lexical": 3,
+    "fused": 3,
+    "graph": 8
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N05",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N06",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 4,
+    "fused": 2,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N07",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N08",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 5
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N09",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 1,
+    "fused": 0,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N10",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 3,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N11",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N12",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 2,
+    "fused": 1,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N13",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 4,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N14",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N15",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N16",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N17",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N18",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 6
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N19",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 5
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N20",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 8,
+    "fused": 4,
+    "graph": 5
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N21",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 1,
+    "fused": 4,
+    "graph": 8
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N22",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N23",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 5,
+    "lexical": 3,
+    "fused": 3,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N24",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N25",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 6
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N26",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 5
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N27",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 3,
+    "lexical": 4,
+    "fused": 3,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N28",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 4,
+    "lexical": 2,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N29",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-N30",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D01",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 9,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D02",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 10,
+    "lexical": 0,
+    "fused": 5,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D03",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 2,
+    "fused": 1,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D04",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 6,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D05",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 0,
+    "fused": 10,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D06",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 8,
+    "fused": 2,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D07",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 0,
+    "fused": 5,
+    "graph": 7
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D08",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D09",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 7,
+    "fused": 7,
+    "graph": 9
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D10",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D11",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D12",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D13",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 8,
+    "lexical": 5,
+    "fused": 3,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D14",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 3,
+    "lexical": 0,
+    "fused": 2,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D15",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 2,
+    "fused": 2,
+    "graph": 9
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D16",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 0,
+    "fused": 8,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D17",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 10,
+    "fused": 2,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D18",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D19",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D20",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 5,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D21",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 8,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D22",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 0,
+    "fused": 3,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D23",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 10,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D24",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 5,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D25",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 8,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D26",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 8,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D27",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D28",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D29",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 4,
+    "lexical": 0,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D30",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D31",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 3,
+    "lexical": 4,
+    "fused": 1,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D32",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 4,
+    "fused": 1,
+    "graph": 5
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D33",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 8,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D34",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 4,
+    "lexical": 0,
+    "fused": 6,
+    "graph": 8
+   }
+  },
+  {
+   "repo": "click",
+   "id": "click-D35",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 8,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N01",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N02",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 2,
+    "fused": 2,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N03",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 7,
+    "fused": 3,
+    "graph": 6
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N04",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 2,
+    "fused": 2,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N05",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N06",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 5
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N07",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 8
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N08",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 6
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N09",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N10",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 2,
+    "fused": 2,
+    "graph": 6
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N11",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 2,
+    "fused": 1,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N12",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 6,
+    "fused": 1,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N13",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 4,
+    "lexical": 2,
+    "fused": 2,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N14",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-N15",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 5,
+    "fused": 2,
+    "graph": 8
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D01",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 8,
+    "fused": 4,
+    "graph": 6
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D02",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 2,
+    "fused": 1,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D03",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D04",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 1,
+    "fused": 5,
+    "graph": 5
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D05",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 6,
+    "fused": 1,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D06",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D07",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 4,
+    "lexical": 5,
+    "fused": 4,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D08",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D09",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D10",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D11",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D12",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 8,
+    "lexical": 4,
+    "fused": 1,
+    "graph": 5
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D13",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 2,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D14",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D15",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 2,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D16",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 0,
+    "fused": 2,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D17",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 1,
+    "fused": 2,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D18",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 5,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D19",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "p-queue",
+   "id": "p-queue-D20",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 5,
+    "lexical": 5,
+    "fused": 2,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N01",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N02",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 0,
+    "fused": 6,
+    "graph": 7
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N03",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N04",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N05",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 7,
+    "fused": 2,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N06",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 7,
+    "lexical": 10,
+    "fused": 9,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N07",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N08",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N09",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 10,
+    "fused": 4,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N10",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 3,
+    "fused": 2,
+    "graph": 5
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N11",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N12",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N13",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 6,
+    "fused": 2,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N14",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 2,
+    "fused": 2,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N15",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N16",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 2,
+    "fused": 2,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N17",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N18",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N19",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 2,
+    "fused": 2,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-N20",
+   "class": "NAMED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D01",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 9,
+    "lexical": 0,
+    "fused": 7,
+    "graph": 10
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D02",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D03",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 0,
+    "fused": 9,
+    "graph": 10
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D04",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 0,
+    "fused": 4,
+    "graph": 5
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D05",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D06",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D07",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D08",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 8,
+    "fused": 3,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D09",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 3,
+    "fused": 1,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D10",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 0,
+    "lexical": 1,
+    "fused": 2,
+    "graph": 8
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D11",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 3,
+    "lexical": 5,
+    "fused": 2,
+    "graph": 6
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D12",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 7,
+    "fused": 2,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D13",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D14",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 1
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D15",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 0,
+    "fused": 3,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D16",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 1,
+    "fused": 1,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D17",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 8,
+    "fused": 4,
+    "graph": 4
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D18",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 6,
+    "lexical": 0,
+    "fused": 5,
+    "graph": 7
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D19",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 5,
+    "fused": 2,
+    "graph": 2
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D20",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 3,
+    "lexical": 0,
+    "fused": 6,
+    "graph": 6
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D21",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 1,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D22",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 2,
+    "fused": 1,
+    "graph": 3
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D23",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 10,
+    "lexical": 0,
+    "fused": 8,
+    "graph": 8
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D24",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 7,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  },
+  {
+   "repo": "zustand",
+   "id": "zustand-D25",
+   "class": "DESCRIBED",
+   "ranks": {
+    "vector": 2,
+    "lexical": 0,
+    "fused": 0,
+    "graph": 0
+   }
+  }
+ ]
+}

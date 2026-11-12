@@ -1,0 +1,1 @@
+{"result":{"content":[{"type":"text","text":"{\n  \"fqn\": \"lib/shapes.py::Square.unit\",\n  \"cite\": \"lib/shapes.py:30-32\",\n  \"stale\": false,\n  \"text\": \"    @classmethod\\n    def unit(cls):\\n        return cls(1)\"\n}"}],"isError":false}}

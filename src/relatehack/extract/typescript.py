@@ -1,0 +1,209 @@
+"""TypeScript front-end (.ts, .tsx, .mts, .cts): symbols, import bindings and raw references."""
+
+import tree_sitter_typescript
+from tree_sitter import Language, Node, Parser
+
+from ..hashing import body_hash, content_hash, normalize
+from .model import Binding, FileFacts, Ref, Sym
+
+TS = Language(tree_sitter_typescript.language_typescript())
+TSX = Language(tree_sitter_typescript.language_tsx())
+
+_DECL_KIND = {
+    "function_declaration": "function",
+    "generator_function_declaration": "function",
+    "class_declaration": "class",
+    "abstract_class_declaration": "class",
+    "interface_declaration": "interface",
+    "type_alias_declaration": "type",
+    "enum_declaration": "enum",
+}
+_FUNC_VALUES = ("arrow_function", "function_expression", "function", "generator_function")
+
+
+def _text(node: Node) -> str:
+    return node.text.decode("utf-8", "replace")
+
+
+def _source(node: Node) -> str:
+    return " " * node.start_point[1] + _text(node)
+
+
+def dotted(node: Node) -> str:
+    if node.type in ("identifier", "property_identifier", "type_identifier"):
+        return _text(node)
+    if node.type in ("this", "super"):
+        return node.type
+    if node.type == "member_expression":
+        return f"{dotted(node.child_by_field_name('object'))}.{_text(node.child_by_field_name('property'))}"
+    if node.type == "nested_type_identifier":
+        return _text(node).replace(" ", "")
+    if node.type == "generic_type":
+        return dotted(node.named_children[0])
+    return "<expr>"
+
+
+def _jsdoc(node: Node) -> str:
+    """The /** */ block directly above a declaration (or above its `export` wrapper)."""
+    anchor = node.parent if node.parent is not None and node.parent.type == "export_statement" else node
+    prev = anchor.prev_named_sibling
+    if prev is None or prev.type != "comment" or prev.end_point[0] < anchor.start_point[0] - 1:
+        return ""
+    raw = _text(prev)
+    if not raw.startswith("/**"):
+        return ""
+    lines = [ln.strip().lstrip("*").strip() for ln in raw[3:-2].splitlines()]
+    return normalize("\n".join(lines))
+
+
+def _specifier(node: Node) -> str:
+    src = node.child_by_field_name("source")
+    frag = [c for c in src.named_children if c.type == "string_fragment"] if src is not None else []
+    return _text(frag[0]) if frag else ""
+
+
+class _Walker:
+    def __init__(self, path: str):
+        self.facts = FileFacts(path=path, lang="typescript", content_hash="")
+        self._seen: dict[str, int] = {}
+
+    def _unique(self, scope: str) -> str:
+        n = self._seen.get(scope, 0) + 1
+        self._seen[scope] = n
+        return scope if n == 1 else f"{scope}#{n}"
+
+    def walk(self, node: Node, scope: str | None, cls: str | None) -> None:
+        for child in node.named_children:
+            self.visit(child, scope, cls)
+
+    def visit(self, node: Node, scope: str | None, cls: str | None) -> None:
+        t = node.type
+        if t in _DECL_KIND and node.child_by_field_name("name") is not None:
+            self._define(node, node, _text(node.child_by_field_name("name")), _DECL_KIND[t], scope, cls)
+            return
+        if t == "method_definition":
+            self._define(node, node, _text(node.child_by_field_name("name")), "method", scope, cls)
+            return
+        if t == "public_field_definition":
+            value = node.child_by_field_name("value")
+            if value is not None and value.type in _FUNC_VALUES:
+                self._define(value, node, _text(node.child_by_field_name("name")), "method", scope, cls)
+                return
+        if t == "variable_declarator":
+            value = node.child_by_field_name("value")
+            name = node.child_by_field_name("name")
+            if value is not None and name is not None and name.type == "identifier" and value.type in _FUNC_VALUES:
+                decl = node.parent if node.parent is not None and len(node.parent.named_children) == 1 else node
+                self._define(value, decl, _text(name), "function", scope, cls)
+                return
+        if t == "import_statement":
+            self._import(node)
+            return
+        if t == "export_statement":
+            self._export(node, scope, cls)
+            return
+        if t == "call_expression":
+            fn = node.child_by_field_name("function")
+            if fn is not None and fn.type not in ("super", "import"):
+                self.facts.refs.append(Ref("CALLS", scope, dotted(fn), node.start_point[0] + 1, cls))
+        elif t == "new_expression":
+            ctor = node.child_by_field_name("constructor")
+            if ctor is not None:
+                self.facts.refs.append(Ref("CALLS", scope, dotted(ctor), node.start_point[0] + 1, cls))
+        elif t in ("function_signature", "abstract_method_signature", "comment"):
+            return  # bodiless overload / declaration; not a symbol
+        self.walk(node, scope, cls)
+
+    def _define(self, node: Node, outer: Node, name: str, kind: str, scope: str | None, cls: str | None) -> None:
+        full = self._unique(f"{scope}.{name}" if scope else name)
+        decl = outer.parent if outer.parent is not None and outer.parent.type == "export_statement" else outer
+        src = _source(outer)
+        self.facts.symbols.append(Sym(
+            scope=full, kind=kind, name=name,
+            start_line=outer.start_point[0] + 1, end_line=outer.end_point[0] + 1,
+            body_hash=body_hash(src), doc=_jsdoc(outer), body=normalize(src), parent=scope,
+        ))
+        if decl.type == "export_statement" and any(c.type == "default" for c in decl.children):
+            self.facts.default_export = full
+        if kind == "class":
+            for heritage in (c for c in node.named_children if c.type == "class_heritage"):
+                for clause in heritage.named_children:
+                    rel = "EXTENDS" if clause.type == "extends_clause" else "IMPLEMENTS"
+                    for b in clause.named_children:
+                        if b.type == "type_arguments":
+                            continue
+                        target = dotted(b)
+                        if target == "<expr>":
+                            self.visit(b, scope, cls)
+                        else:
+                            self.facts.refs.append(Ref(rel, full, target, b.start_point[0] + 1, cls))
+            self.walk(node.child_by_field_name("body"), full, full)
+        elif kind == "interface":
+            for clause in (c for c in node.named_children if c.type == "extends_type_clause"):
+                for b in clause.named_children:
+                    self.facts.refs.append(Ref("EXTENDS", full, dotted(b), b.start_point[0] + 1, cls))
+        elif kind in ("function", "method"):
+            body = node.child_by_field_name("body")
+            params = node.child_by_field_name("parameters")
+            if params is not None:  # default values can call things
+                self.walk(params, full, cls)
+            if body is not None and body.type == "statement_block":
+                self.walk(body, full, cls)
+            elif body is not None:  # expression-bodied arrow function
+                self.visit(body, full, cls)
+
+    def _import(self, node: Node) -> None:
+        line = node.start_point[0] + 1
+        spec = _specifier(node)
+        clause = next((c for c in node.named_children if c.type == "import_clause"), None)
+        if clause is None:  # side-effect import: `import './polyfill'`
+            self.facts.bindings.append(Binding("", spec, None, line))
+            return
+        for part in clause.named_children:
+            if part.type == "identifier":
+                self.facts.bindings.append(Binding(_text(part), spec, "default", line))
+            elif part.type == "namespace_import":
+                ident = next(c for c in part.named_children if c.type == "identifier")
+                self.facts.bindings.append(Binding(_text(ident), spec, None, line))
+            elif part.type == "named_imports":
+                for s in part.named_children:
+                    if s.type != "import_specifier":
+                        continue
+                    name = _text(s.child_by_field_name("name"))
+                    alias = s.child_by_field_name("alias")
+                    self.facts.bindings.append(Binding(_text(alias) if alias else name, spec, name, line))
+
+    def _export(self, node: Node, scope: str | None, cls: str | None) -> None:
+        line = node.start_point[0] + 1
+        if node.child_by_field_name("source") is not None:  # `export ... from '...'`
+            spec = _specifier(node)
+            clause = next((c for c in node.named_children if c.type == "export_clause"), None)
+            if clause is None:
+                ns = next((c for c in node.named_children if c.type == "namespace_export"), None)
+                if ns is not None:  # export * as ns from
+                    ident = ns.named_children[0]
+                    self.facts.bindings.append(Binding(_text(ident), spec, None, line, reexport=True))
+                else:
+                    self.facts.bindings.append(Binding("*", spec, "*", line, reexport=True))
+                return
+            for s in clause.named_children:
+                if s.type != "export_specifier":
+                    continue
+                name = _text(s.child_by_field_name("name"))
+                alias = s.child_by_field_name("alias")
+                self.facts.bindings.append(Binding(_text(alias) if alias else name, spec, name, line, reexport=True))
+            return
+        value = node.child_by_field_name("value")
+        if value is not None and value.type == "identifier":  # `export default createStore;`
+            self.facts.default_export = _text(value)
+            return
+        self.walk(node, scope, cls)
+
+
+def extract(path: str, data: bytes) -> FileFacts:
+    lang = TSX if path.endswith(".tsx") else TS
+    tree = Parser(lang).parse(data)
+    w = _Walker(path)
+    w.facts.content_hash = content_hash(data)
+    w.walk(tree.root_node, None, None)
+    return w.facts
