@@ -23,7 +23,7 @@ DDL = [
 ]
 
 NODE_LABELS = ("File", "Symbol", "External", "Unresolved")
-CODE_RELS = ("DEFINES", "OWNS", "CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS")
+CODE_RELS = ("DEFINES", "OWNS", "CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS", "READS")
 
 
 def apply(cur) -> None:

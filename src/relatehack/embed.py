@@ -134,8 +134,8 @@ def embed_repo(con, embedder: Embedder, repo: str, bodies: dict[str, str]) -> di
 
 
 def check_vectors(cur, repo: str, dim: int) -> list[str]:
-    """Every symbol has exactly one vector of the store's dimension."""
-    r = _rows(cur, "MATCH (s:Symbol {repo: $repo}) RETURN count(s) AS n, "
+    """Every symbol except module-level variables (never embedded) has exactly one vector of the store's dim."""
+    r = _rows(cur, "MATCH (s:Symbol {repo: $repo}) WHERE s.kind <> 'variable' RETURN count(s) AS n, "
                    "sum(CASE WHEN s.embedding IS NOT NULL AND size(s.embedding) = $d THEN 1 ELSE 0 END) AS ok",
               {"repo": repo, "d": dim})[0]
     return [] if r["n"] == r["ok"] else [f"{r['n'] - r['ok']} of {r['n']} symbols lack a dim-{dim} vector"]

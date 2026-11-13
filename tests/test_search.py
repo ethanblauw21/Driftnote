@@ -83,3 +83,20 @@ def test_eval_metrics():
     assert evalcode.rr(11) == 0.0 and evalcode.rr(2) == 0.5
     delta, lo, hi = evalcode.paired_ci([0.0] * 20, [1.0] * 20)
     assert (delta, lo, hi) == (1.0, 1.0, 1.0)
+
+
+def test_module_level_variables_are_never_embedded_or_returned_by_search(tmp_path):
+    root = tmp_path / "vars"
+    shutil.copytree(Path(__file__).parent / "conformance" / "py_vars", root, ignore=shutil.ignore_patterns("expected.json"))
+    con = env.connect(str(tmp_path / "v.rl"))
+    ex = extract_repo(root, "vars")
+    ingest(con, ex)
+    e = embed.HashEmbedder(32)
+    embed.embed_repo(con, e, "vars", ex.bodies)
+    assert embed.check_vectors(con.cursor(), "vars", e.dim) == []
+    variables = {s["fqn"] for s in ex.symbols if s["kind"] == "variable"}
+    assert "config.py::LIMIT" in variables and not any(s["id"] in ex.bodies for s in ex.symbols if s["kind"] == "variable")
+    for arm in search.ARMS:
+        hits = search.search(con.cursor(), "LIMIT QUERY cache", embedder=None if arm == "lexical" else e,
+                             repo="vars", k=20, arm=arm)
+        assert not ({h.fqn for h in hits} & variables), arm

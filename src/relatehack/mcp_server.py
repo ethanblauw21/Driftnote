@@ -27,14 +27,17 @@ MAX_ROWS = 200
 SCHEMA_CARD = """Nodes (all code nodes also carry :Code {id, repo}):
   Repo {id, url, head_sha}  Snapshot {id, commit, extractor_version}
   File {path, lang, content_hash}
-  Symbol {fqn = path::scope, scope, name, kind: function|method|class|interface|type|enum, start_line, end_line, doc, body_hash}
+  Symbol {fqn = path::scope, scope, name, kind: function|method|class|interface|type|enum|variable, start_line, end_line, doc, body_hash}
+    (kind variable = a module-level constant or variable; never returned by find_symbol)
   External {specifier, name}  (a library or builtin)   Unresolved {name}  (a call whose target is not provable)
 Relationships:
   (File)-[:DEFINES]->(Symbol)   (Symbol)-[:OWNS]->(Symbol)   (Repo)-[:CONTAINS]->(File)
   (Symbol|File)-[:CALLS {resolved, confidence, via, file, line}]->(Symbol|External|Unresolved)
   (File)-[:IMPORTS {file, line}]->(File|External)   (Symbol)-[:EXTENDS|IMPLEMENTS]->(Symbol|External|Unresolved)
+  (Symbol)-[:READS {file, line}]->(Symbol {kind: variable})   a function reading a module-level variable
 Calls are resolved only when one target is provable (confidence 0.9-1.0); a bare-name guess is 0.5 and resolved=false.
-Receiver-unknown calls like x.foo() stay Unresolved by design."""
+x.foo() resolves through an annotated x, or one bound once to a constructor (via typed | ctor); an untyped
+receiver stays Unresolved by design."""
 
 
 class Server:

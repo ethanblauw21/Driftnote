@@ -467,3 +467,46 @@ def test_helped_moves_the_drift_baseline(world):
     with env.store(world.store, write=True) as con:
         L.feedback(con, lid, "helped", root=world.root)
     assert world.status(lid, live=False) == "fresh"  # helper's change predates the verification
+
+
+# ---- module-level variables (extractor v6) -------------------------------------------------
+
+VARS = Path(__file__).parent / "conformance" / "py_vars"
+
+
+@pytest.fixture
+def vworld(tmp_path):
+    root = tmp_path / "vars"
+    shutil.copytree(VARS, root, ignore=shutil.ignore_patterns("expected.json"))
+    w = World(root, str(tmp_path / "v.rl"))
+    w.index()
+    return w
+
+
+def test_editing_a_function_shows_lessons_on_the_constants_it_reads(vworld):
+    lid = vworld.remember("LIMIT is a page size, not a retry count", ["config.py::LIMIT"])["id"]
+    got = {p.id: p for p in vworld.pointers("config.py", _lines(vworld, "config.py::helper"))}
+    assert (got[lid].dir, got[lid].hops) == ("reads", 1)
+    assert got[lid].line().endswith("[fresh; reads LIMIT, 1 hop]  LIMIT is a page size, not a retry count")
+
+
+def test_editing_a_constant_shows_lessons_on_its_readers(vworld):
+    lid = vworld.remember("helper must stay side-effect free", ["config.py::helper"])["id"]
+    got = {p.id: p for p in vworld.pointers("config.py", _lines(vworld, "config.py::LIMIT"))}
+    assert (got[lid].dir, got[lid].hops) == ("read by", 1)
+
+
+def test_a_lesson_on_a_constant_survives_an_edit_elsewhere_and_goes_stale_when_it_changes(vworld):
+    lid = vworld.remember("LIMIT is a page size, not a retry count", ["config.py::LIMIT"])["id"]
+    vworld.edit("config.py", "    return LIMIT  # reads", "    return LIMIT + 0  # reads")
+    assert vworld.both(lid) == ("fresh", "fresh")
+    vworld.edit("config.py", "LIMIT = 10", "LIMIT = 20")
+    assert vworld.both(lid) == ("stale", "stale")
+
+
+def test_changing_a_constant_drifts_lessons_on_its_readers(vworld):
+    lid = vworld.remember("helper returns the page size", ["config.py::helper"])["id"]
+    vworld.edit("config.py", "LIMIT = 10", "LIMIT = 20")
+    assert vworld.both(lid) == ("fresh", "drifted")
+    with env.store(vworld.store) as con:
+        assert L.freshness(con.cursor(), [lid])[lid]["drift"] == [{"dep": "config.py::LIMIT", "hops": 1}]

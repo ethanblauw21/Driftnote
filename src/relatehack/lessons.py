@@ -381,7 +381,7 @@ ANCHOR_Q = ("MATCH (l:Lesson)-[:ANCHORED]->(a:Anchor) WHERE l.id IN $ids OPTIONA
             "t IS NOT NULL AS linked, coalesce(t.body_hash, t.content_hash) AS now_hash ORDER BY anchor")
 
 DRIFT_Q = ("MATCH (l:Lesson)-[:ANCHORED]->(a:Anchor {kind: 'symbol'})-[:ON]->(s:Symbol) WHERE l.id IN $ids "
-           "MATCH p = (s)-[:CALLS*1..2]->(c:Symbol) "
+           "MATCH p = (s)-[:CALLS|READS*1..2]->(c:Symbol) "
            "WHERE all(e IN relationships(p) WHERE e.confidence >= $floor) "
            "AND c.body_changed_at > coalesce(a.verified_at, l.created_at) "
            "AND c.id <> s.id "
@@ -433,6 +433,11 @@ ENCLOSING_Q = ("UNWIND $ids AS sid MATCH (t:Symbol {id: sid})<-[:ON]-(:Anchor)<-
                "RETURN DISTINCT l.id AS id, t.fqn AS via")
 ENCLOSING_SCORE = 0.5
 
+# Module-level variables (extractor v6): editing a function shows lessons on the constants it reads ('reads'), and
+# editing a constant shows lessons on the functions that read it ('read by'). One hop only.
+# READS (module-level variables): editing a function shows lessons on the constants it reads ('reads'), editing a
+# constant shows lessons on the functions that read it ('read by'), 1 hop only. A constant read by many functions
+# is a hub too, so READS counts toward degree.
 # One-way walks only: callers of callers and callees of callees. Undirected walks mostly reach siblings that
 # share a callee (measured on click: 483 vs 101 symbols); see docs/decisions.md.
 # An edited method also reaches the method it overrides: same name, owned by a direct base of its class (1 hop).
@@ -450,10 +455,14 @@ CALL {
   UNION
   WITH s MATCH (s)<-[:OWNS]-(:Symbol)-[e:EXTENDS]->(:Symbol)-[:OWNS]->(t:Symbol)
   WHERE e.confidence >= $floor AND t.name = s.name RETURN t, 1 AS hops, 'overrides' AS dir
+  UNION
+  WITH s MATCH (s)-[:READS]->(t:Symbol) RETURN t, 1 AS hops, 'reads' AS dir
+  UNION
+  WITH s MATCH (s)<-[:READS]-(t:Symbol) RETURN t, 1 AS hops, 'read by' AS dir
 }
 WITH t, hops, dir WHERE hops <= $max_hops
 MATCH (t)<-[:ON]-(a:Anchor)<-[:ANCHORED]-(l:Lesson {state: 'active'})
-OPTIONAL MATCH (t)-[:CALLS]-(nb:Symbol) WHERE nb <> t
+OPTIONAL MATCH (t)-[:CALLS|READS]-(nb:Symbol) WHERE nb <> t
 WITH l, t, hops, dir, count(DISTINCT nb) AS degree
 RETURN l.id AS id, t.fqn AS via, hops, dir, degree
 """

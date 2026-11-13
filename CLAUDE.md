@@ -74,6 +74,11 @@ Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent ho
   - Constructor inference: a local bound **exactly once** in its function, to `Cls(...)` or `new Cls()` where `Cls`
     is an in-repo class, has that class (`via: ctor`). Bound twice, bound to a factory, or hidden by a nearer
     untyped binding (the nearest binding wins), it stays unresolved.
+- **Module-level variables** (`NAME = ...`, `const NAME = ...` whose value isn't a function; dunders excluded) are
+  Symbols with `kind: variable`. A function reading one has a `READS` edge to it. Reads are kept only when they
+  reach a repo variable, of its own module or imported, and aren't hidden by a local or parameter of the same name.
+  Reads of functions, classes or library values give no edge. Variables are never embedded and are filtered out of
+  lexical search, so retrieval results are unchanged.
 - **Identity.** Every code node carries the `:Code` super-label with a unique `id`, so edge loads match both ends
   without knowing their kind.
   - A symbol's id is a hash of (repo, path, scope), so it survives an edit.
@@ -104,7 +109,8 @@ Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent ho
   - Drift: a callee within 2 proven hops has `body_changed_at` > the lesson's `created_at`. Ingest sets
     `body_changed_at` in `ON MATCH SET`, before `n += r` overwrites the hash.
   - `for_location` seeds from line ranges only: innermost symbols get one-way CALLS walks (callers of callers,
-    callees of callees), and enclosing symbols contribute only their own lessons.
+    callees of callees), and enclosing symbols contribute only their own lessons. `READS` adds 1-hop `reads`
+    (the constants a function reads) and `read by` (the functions reading a constant), and counts toward degree.
   - Renames are re-anchored by `shape_hash` (the body with its own name masked) and moves by `body_hash`, as
     proposals only.
 - **Hook** (`hook.py`). The agent-neutral core plus a Claude Code adapter (`relatehack-hook claude-code`). Fails

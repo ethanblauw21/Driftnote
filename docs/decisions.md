@@ -286,9 +286,39 @@
   map to Externals (`EventEmitter.emit`). Zustand's gap is untyped callback parameters, which static resolution
   can't close.
 
+### 2026-11-13 (module-level variables and READS, extractor v6)
+- **Edits to constants now get lessons.** This was found in dogfood test 2: editing `NEIGHBOURS_Q` showed nothing,
+  because constants weren't symbols.
+  - Module-level `NAME = ...` (Python) and `const|let|var NAME = ...` with a non-function value (TS) are
+    `Symbol {kind: variable}`. Dunder names are excluded as module protocol.
+  - A function reading one, from its own module or imported from another repo module, has a `READS` edge
+    (confidence 1.0, `via: read`).
+  - A local or parameter of the same name in the function or any enclosing one hides the variable.
+  - Reads that resolve to functions, classes or library values are dropped without an `Unresolved` node, so reads
+    never add noise.
+  - Not tracked: module-attribute reads (`config.TIMEOUT`), and reads under `global`/`nonlocal`.
+- **Lessons:** `for_location` adds 1-hop `reads` and `read by` neighbours, `READS` counts toward degree, and drift
+  follows `CALLS|READS`, so a changed constant drifts lessons on its readers (tested).
+- **Retrieval is unchanged by construction:** variables get no embedding (`check_vectors` excludes them), lexical
+  search filters `kind <> 'variable'`, and the graph arm walks only CALLS. A test checks that no arm returns a
+  variable. The eval was not re-run.
+- New fixtures `py_vars` and `ts_vars`, authored from semantics. Mutation-checked: ignoring shadowing fails
+  `shadowed`/`param_shadow` in both languages, and accepting non-variable targets fails `as_value`/`asValue`.
+- Counts (measured, v6):
+
+| repo | symbols | variables | READS edges | variables read by at least one function |
+|---|---|---|---|---|
+| click | 760 | 89 | 244 | 59 |
+| p-queue | 70 | 1 | 1 | 1 |
+| zustand | 132 | 9 | 5 | 1 |
+| this repo | 556 | 91 | 141 | 86 |
+
+- **The motivating case** (measured): editing inside `NEIGHBOURS_Q` now surfaces three lessons as `read by
+  for_location, 1 hop`, including the one-way-walk lesson that test 2's edit missed.
+- The MCP schema card documents `kind: variable` and `READS`. Inspector: only the `schema` outputs changed.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
-- **Index module-level constants** as symbols, with edges to the functions that read them (next PR).
 - Field types (`self.x = Cls()` in `__init__`, TS field annotations), and members of external bases, as Externals.
 - Candidate, pending log evidence: stay silent on comment-only or whitespace-only Edits. PreToolUse sees
   `old_string` and `new_string`, so the hook can tell when no code changes.

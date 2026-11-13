@@ -51,7 +51,9 @@ def vector(cur, embedder: Embedder, query: str, repo: str | None, k: int) -> lis
     # WHERE after YIELD filters after the top-k cut, so over-fetch when a repo filter applies.
     fetch = k if repo is None else k * 20
     rows = _rows(cur, f"CALL db.index.vector.queryNodes('{VECTOR_INDEX}', $n, $v) YIELD node, score "
-                      f"WHERE $repo IS NULL OR node.repo = $repo RETURN {_RETURN}, score LIMIT $k",
+                      # module-level variables are symbols for lessons, not search results (retrieval is frozen)
+                      f"WHERE ($repo IS NULL OR node.repo = $repo) AND node.kind <> 'variable' "
+                      f"RETURN {_RETURN}, score LIMIT $k",
                  {"n": fetch, "v": embedder.embed_query(query), "repo": repo, "k": k})
     return [Hit(**r) for r in rows]
 
@@ -70,7 +72,9 @@ def lexical(cur, query: str, repo: str | None, k: int) -> list[Hit]:
     if not q:
         return []
     rows = _rows(cur, "CALL db.index.fulltext.queryNodes('symbol_lexical', $q) YIELD node, score "
-                      f"WHERE $repo IS NULL OR node.repo = $repo RETURN {_RETURN}, score LIMIT $k",
+                      # module-level variables are symbols for lessons, not search results (retrieval is frozen)
+                      f"WHERE ($repo IS NULL OR node.repo = $repo) AND node.kind <> 'variable' "
+                      f"RETURN {_RETURN}, score LIMIT $k",
                  {"q": q, "repo": repo, "k": k})
     return [Hit(**r) for r in rows]
 
