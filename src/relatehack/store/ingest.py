@@ -118,5 +118,13 @@ def ingest(con, ex: Extraction, force: bool = False) -> dict:
     # Externals are shared between repos; drop only the ones nothing points at any more.
     swept["externals"] = _rows(cur, "MATCH (n:External) WHERE NOT EXISTS { MATCH ()-->(n) } "
                                     "DELETE n RETURN count(*) AS n")[0]["n"]
+    # Reconnect anchors whose exact target is back. A symbol id is a hash of (repo, path, scope), so the same id
+    # means the same name in the same file. Anchors are cut whenever their code is absent from an index run:
+    # switching to a branch without the function, then back again, orphaned lessons for good (found dogfooding,
+    # 2026-11-13). The anchor's hash_at_write is untouched, so changed code shows `stale`, never silently fresh.
+    reconnected = _rows(cur, "MATCH (a:Anchor {repo: $repo}) WHERE NOT EXISTS { MATCH (a)-[:ON]->() } "
+                             "MATCH (t:Code {id: a.target_id}) CREATE (a)-[:ON]->(t) RETURN count(*) AS n",
+                        {"repo": repo})[0]["n"]
     con.commit()
-    return {"seconds": round(time.perf_counter() - t0, 2), "swept": swept, "broken": ex.broken}
+    return {"seconds": round(time.perf_counter() - t0, 2), "swept": swept, "reconnected": reconnected,
+            "broken": ex.broken}
