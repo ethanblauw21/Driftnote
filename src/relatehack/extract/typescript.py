@@ -83,6 +83,40 @@ class _Walker:
     def __init__(self, path: str):
         self.facts = FileFacts(path=path, lang="typescript", content_hash="")
         self._seen: dict[str, int] = {}
+        self._reads: list[tuple[str, str, int]] = []
+
+    def _read(self, node: Node, scope: str | None) -> None:
+        """An identifier read inside a function: a candidate READS ref (see the Python front-end)."""
+        if scope not in self.facts.var_binds:
+            return
+        parent = node.parent
+        if parent is not None:
+            if parent.type == "call_expression" and parent.child_by_field_name("function") == node:
+                return
+            if parent.type == "new_expression" and parent.child_by_field_name("constructor") == node:
+                return
+        self._reads.append((scope, _text(node), node.start_point[0] + 1))
+
+    def finish_reads(self) -> None:
+        names = {s.name for s in self.facts.symbols if s.kind == "variable"} | {b.local for b in self.facts.bindings}
+        seen = set()
+        for scope, name, line in self._reads:
+            if name in names and (scope, name, line) not in seen:
+                seen.add((scope, name, line))
+                self.facts.refs.append(Ref("READS", scope, name, line))
+
+    def _module_var(self, node: Node, name: Node, value: Node) -> None:
+        """`const NAME = ...` at module level, not a function (functions are already symbols)."""
+        decl = node.parent if node.parent is not None and len(node.parent.named_children) == 1 else node
+        if decl.parent is not None and decl.parent.type == "export_statement":
+            decl = decl.parent
+        src = _source(decl)
+        self.facts.symbols.append(Sym(
+            scope=self._unique(_text(name)), kind="variable", name=_text(name),
+            start_line=decl.start_point[0] + 1, end_line=decl.end_point[0] + 1,
+            body_hash=body_hash(src), doc=_jsdoc(decl if decl.type != "export_statement" else decl.named_children[0]),
+            body=normalize(src), parent=None,
+        ))
 
     def _bind(self, scope: str | None, names: list[str]) -> None:
         if scope in self.facts.var_binds:
@@ -101,6 +135,9 @@ class _Walker:
 
     def visit(self, node: Node, scope: str | None, cls: str | None) -> None:
         t = node.type
+        if t in ("identifier", "shorthand_property_identifier"):
+            self._read(node, scope)
+            return
         if t in _DECL_KIND and node.child_by_field_name("name") is not None:
             self._define(node, node, _text(node.child_by_field_name("name")), _DECL_KIND[t], scope, cls)
             return
@@ -130,6 +167,8 @@ class _Walker:
                 decl = node.parent if node.parent is not None and len(node.parent.named_children) == 1 else node
                 self._define(value, decl, _text(name), "function", scope, cls)
                 return
+            if scope is None and value is not None and name is not None and name.type == "identifier":
+                self._module_var(node, name, value)
         if t in ("assignment_expression", "augmented_assignment_expression"):
             left = node.child_by_field_name("left")
             self._bind(scope, _targets(left))
@@ -267,4 +306,5 @@ def extract(path: str, data: bytes) -> FileFacts:
     w.facts.content_hash = content_hash(data)
     w.walk(tree.root_node, None, None)
     w.facts.parse_error = tree.root_node.has_error
+    w.finish_reads()
     return w.facts

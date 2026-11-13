@@ -29,7 +29,7 @@ def simple_type(text: str) -> str | None:
 @dataclass
 class Sym:
     scope: str  # dotted path inside the file, e.g. "Command.invoke"; "#2" suffix on a repeated scope
-    kind: str  # function | method | class | interface | type | enum
+    kind: str  # function | method | class | interface | type | enum | variable (module-level, not a function)
     name: str
     start_line: int  # 1-based, inclusive
     end_line: int
@@ -54,7 +54,7 @@ class Binding:
 
 @dataclass
 class Ref:
-    kind: str  # CALLS | EXTENDS | IMPLEMENTS
+    kind: str  # CALLS | EXTENDS | IMPLEMENTS | READS (a function reading a module-level variable)
     from_scope: str | None  # None = file / module level
     target: str  # raw dotted name as written, e.g. "self.parse_args", "click.echo"
     line: int

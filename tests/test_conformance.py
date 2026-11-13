@@ -16,13 +16,13 @@ def _as_rows(ex):
     names |= {u: "unresolved" for u in ex.unresolved}
     symbols = {(s["fqn"], s["kind"]) for s in ex.symbols}
     edges = set()
-    for kind in ("CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS"):
+    for kind in ("CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS", "READS"):
         for e in ex.edges[kind]:
             edges.add((kind, names[e["src"]], e["target"], names[e["dst"]]))
     return symbols, edges
 
 
-@pytest.mark.parametrize("fixture", ["py_basic", "ts_basic", "py_edges", "ts_edges", "py_typed", "ts_typed"])
+@pytest.mark.parametrize("fixture", ["py_basic", "ts_basic", "py_edges", "ts_edges", "py_typed", "ts_typed", "py_vars", "ts_vars"])
 def test_conformance(fixture):
     root = HERE / fixture
     want = json.loads((root / "expected.json").read_text(encoding="utf-8"))
@@ -30,7 +30,7 @@ def test_conformance(fixture):
     symbols, edges = _as_rows(ex)
     assert symbols == {tuple(s) for s in want["symbols"]}
     expected = {tuple(e) for e in want["edges"]}
-    for kind in ("CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS"):
+    for kind in ("CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS", "READS"):
         got_k = {e for e in edges if e[0] == kind}
         want_k = {e for e in expected if e[0] == kind}
         assert got_k == want_k, f"{kind}\n missing: {sorted(want_k - got_k)}\n extra: {sorted(got_k - want_k)}"

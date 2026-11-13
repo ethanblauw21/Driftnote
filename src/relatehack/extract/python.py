@@ -60,6 +60,39 @@ class _Walker:
     def __init__(self, path: str):
         self.facts = FileFacts(path=path, lang="python", content_hash="")
         self._seen: dict[str, int] = {}
+        self._reads: list[tuple[str, str, int]] = []
+
+    def _read(self, node: Node, scope: str | None) -> None:
+        """An identifier read inside a function: a candidate READS ref, kept at the end of the file only if it
+        names a module-level variable or an imported name (the resolver then keeps it only for variables)."""
+        if scope not in self.facts.var_binds:
+            return
+        parent = node.parent
+        if parent is not None:
+            if parent.type == "call" and parent.child_by_field_name("function") == node:
+                return  # a call, already a CALLS ref
+            if parent.type == "attribute" and parent.child_by_field_name("attribute") == node:
+                return  # `obj.NAME` is a member, not a module name
+            if parent.type == "keyword_argument" and parent.child_by_field_name("name") == node:
+                return
+        self._reads.append((scope, _text(node), node.start_point[0] + 1))
+
+    def _module_var(self, node: Node) -> None:
+        """`NAME = ...` or `NAME: T = ...` at module level: a variable symbol, so lessons can anchor to it and
+        edits to it seed the hook (found dogfooding: editing a query constant showed no lessons). Dunder names
+        (`__all__`) are module protocol, not values a lesson is about."""
+        left = node.child_by_field_name("left")
+        if left is None or left.type != "identifier" or node.child_by_field_name("right") is None:
+            return
+        name = _text(left)
+        if name.startswith("__") and name.endswith("__"):
+            return
+        src = _source(node)
+        self.facts.symbols.append(Sym(
+            scope=self._unique(name), kind="variable", name=name,
+            start_line=node.start_point[0] + 1, end_line=node.end_point[0] + 1,
+            body_hash=body_hash(src), doc="", body=normalize(src), parent=None,
+        ))
 
     def _bind(self, scope: str | None, names: list[str], times: int = 1) -> None:
         if scope in self.facts.var_binds:
@@ -78,6 +111,11 @@ class _Walker:
 
     def visit(self, node: Node, scope: str | None, cls: str | None, in_class: bool) -> None:
         t = node.type
+        if t == "identifier":
+            self._read(node, scope)
+            return
+        if t == "assignment" and scope is None:
+            self._module_var(node)
         if t == "decorated_definition":
             for dec in node.children_by_field_name("decorator") or [c for c in node.named_children if c.type == "decorator"]:
                 expr = dec.named_children[0] if dec.named_children else None
@@ -165,6 +203,14 @@ class _Walker:
                     self.visit(part, full, cls, False)
             self.walk(body, full, cls, False)
 
+    def finish_reads(self) -> None:
+        names = {s.name for s in self.facts.symbols if s.kind == "variable"} | {b.local for b in self.facts.bindings}
+        seen = set()
+        for scope, name, line in self._reads:
+            if name in names and (scope, name, line) not in seen:
+                seen.add((scope, name, line))
+                self.facts.refs.append(Ref("READS", scope, name, line))
+
     def _import(self, node: Node) -> None:
         line = node.start_point[0] + 1
         for item in node.named_children:
@@ -201,4 +247,5 @@ def extract(path: str, data: bytes) -> FileFacts:
     w.facts.content_hash = content_hash(data)
     w.walk(tree.root_node, None, None, False)
     w.facts.parse_error = tree.root_node.has_error
+    w.finish_reads()
     return w.facts

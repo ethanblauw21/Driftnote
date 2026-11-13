@@ -3,4 +3,4 @@
 __version__ = "0.1.0"
 
 # Bumped whenever extractor output changes for the same source; stored on every Snapshot.
-EXTRACTOR_VERSION = "5"
+EXTRACTOR_VERSION = "6"

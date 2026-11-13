@@ -223,6 +223,9 @@ one of its methods, so the class would be seeded too, and walking from it pulls 
 Only the **innermost** touched symbols get the walk. Enclosing symbols contribute only the lessons anchored on
 them, at a fixed score of 0.5, shown as `inside <Class>`.
 
+As built (extractor v6), module-level variables are symbols too. `READS` adds 1-hop `reads` and `read by`
+neighbours, and drift follows `CALLS|READS`, so a changed constant drifts lessons on the functions that read it.
+
 `OWNS` (method to class) and `EXTENDS` are left out for now. Walking up to a class and back down reaches every
 sibling method, which is the same zig-zag problem. Add them back as their own case, for example "lessons anchored on
 the enclosing class", with a measured weight.

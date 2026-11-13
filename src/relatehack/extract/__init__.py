@@ -338,6 +338,26 @@ class _Resolver:
             return None
         return None
 
+    def module_variable(self, f: FileFacts, ref: Ref) -> dict | None:
+        """A READS ref's target, when the name read is a module-level variable: of this file, or imported from
+        another in-repo file. None when any enclosing function binds the name (it's a local there), and for
+        names that resolve to anything else (functions, classes, libraries)."""
+        if ref.from_scope:
+            parts = ref.from_scope.split(".")
+            for i in range(len(parts), 0, -1):
+                if self.var_binds[f.path].get(".".join(parts[:i]), {}).get(ref.target):
+                    return None
+        hit = self.scopes[f.path].get(ref.target)
+        if hit is not None:
+            return self._symbol(f.path, hit) if hit.kind == "variable" else None
+        for b in f.bindings:
+            if b.local == ref.target and not b.reexport and not b.external:
+                found = self.through(b, [], 0)
+                if isinstance(found, tuple) and found[1].kind == "variable":
+                    return self._symbol(*found)
+                return None
+        return None
+
     def _top_level(self, path: str, s: Sym) -> bool:
         parent = self.scopes[path].get(s.parent) if s.parent else None
         return parent is None or parent.kind == "class"
@@ -378,7 +398,7 @@ def extract_repo(root: Path, repo: str, url: str = "", include: list[str] | None
     )
     ex.broken = sorted(f.path for f in facts if f.parse_error)
     E = ex.edges
-    for k in ("CONTAINS", "DEFINES", "OWNS", "CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS"):
+    for k in ("CONTAINS", "DEFINES", "OWNS", "CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS", "READS"):
         E[k] = []
 
     def add_target(t: dict) -> None:
@@ -403,7 +423,8 @@ def extract_repo(root: Path, repo: str, url: str = "", include: list[str] | None
                 "start_line": s.start_line, "end_line": s.end_line, "body_hash": s.body_hash,
                 "shape_hash": shape_hash(s.body, s.name),
             })
-            ex.bodies[sid] = s.body
+            if s.kind != "variable":  # no embedding: retrieval is frozen, and searches are for code, not values
+                ex.bodies[sid] = s.body
             E["DEFINES"].append({"src": fid, "dst": sid, "key": edge_key("DEFINES", fid, sid, f.path, s.start_line)})
             if s.parent is not None:
                 pid = symbol_id(repo, f.path, s.parent)
@@ -423,6 +444,14 @@ def extract_repo(root: Path, repo: str, url: str = "", include: list[str] | None
             })
         for ref in f.refs:
             src = symbol_id(repo, f.path, ref.from_scope) if ref.from_scope else fid
+            if ref.kind == "READS":
+                t = res.module_variable(f, ref)
+                if t is None:
+                    continue  # a local, or a name that isn't a module-level variable: no edge, no Unresolved node
+                E["READS"].append({"src": src, "dst": t["id"], "key": edge_key("READS", src, ref.target, f.path, ref.line),
+                                   "target": ref.target, "resolved": True, "confidence": 1.0, "via": "read",
+                                   "file": f.path, "line": ref.line})
+                continue
             t, how, resolved, conf = res.resolve(f, ref)
             add_target(t)
             E[ref.kind].append({
