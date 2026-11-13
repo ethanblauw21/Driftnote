@@ -29,7 +29,8 @@ If the `relatehack-lessons` MCP tools are available (`docs/dogfooding.md`):
 - When you make a mistake, hit surprising behaviour, or the user corrects you about specific code, call
   `remember`: one line, anchored to the symbols it's about. Use `reindex` first if the code is new this turn.
 - When the hook shows a lesson, send `feedback` for it with the file you were changing as `path`:
-  - `helped` if it changed what you did;
+  - `helped` if it changed what you did (this also re-verifies it against the current code, so only send it when
+    you actually checked the lesson still holds);
   - `not_applicable` if it couldn't inform this change, even if it's correct (this never counts against the
     lesson);
   - `wrong` if it's false (this retires it), or `supersede` it if you know the correct version.

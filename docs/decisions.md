@@ -198,11 +198,39 @@
   tree, or hidden by a syntax error.
 - `export-lessons` sorts anchors, because `collect()` order isn't stable and every re-export churned the seed file.
   `hook.reindex` accepts a string root.
+- **Three dogfood tests in this repo** (observed, 3 sessions, judged by the agent's own feedback). These were
+  prompts that didn't mention lessons, run to see whether lessons change what an agent does:
+  1. *Add a `doc_changed_at` stamp to ingest.* The `ON MATCH SET` lesson steered the new `CASE` before
+     `n += r`, which is the mistake the lesson exists to prevent: 1 `helped`. That lesson was `stale` (ingest
+     had changed since it was written) and still helped, which supports showing stale lessons instead of
+     hiding them.
+  2. *Surface lessons on overridden base-class methods.* The one-way-walk and whole-file lessons shaped the
+     design (`EXTENDS` walked one way only): 2 `helped`.
+  3. *Rename `_split_seeds`.* Orphaned on rename, then a `renamed` proposal through `shape_hash` after re-index,
+     re-anchored and `fresh` again: 1 `helped`. The agent also fixed the seed file's stale anchor name.
+
+  That's 4 `helped` in total. Every other pointer shown got `not_applicable`; none got `wrong`.
+- **Most lessons on busy code read `stale` forever** (observed): `lessons.py` was edited so often after the seed
+  lessons were written that nearly every pointer on it showed `stale`. Now `feedback helped` re-verifies the
+  lesson: its anchors' fingerprints move to the current code (the working tree, when the server knows the root),
+  `verified_at` is set, and drift is measured from `verified_at` rather than `created_at`. `not_applicable`
+  verifies nothing.
+- **Reads caused most of the noise** (judged, from 1 session's `hook.jsonl`). Reading lines 1–80 of a test file
+  showed 5 lessons, all 1–2 hops away through the code under test, while Edits mostly showed 0–4. Reads now default
+  to 0 hops (`hook.READ_HOPS`, overridable with `RELATEHACK_READ_HOPS`), and Edits keep 2. The log records
+  `max_hops`. To be confirmed by eval 2.
+- **Edits to module-level constants get no lessons** (observed). Editing `NEIGHBOURS_Q` showed nothing, because
+  constants aren't symbols, although the one-way-walk lesson was squarely relevant. It goes with the
+  typed-receiver work: index module-level constants, with edges to the functions that use them.
+- **The 2-hop caller pointer was noise again** (judged, 2nd occurrence): the "hook must never block" lesson,
+  shown two hops up when editing `ingest`.
 - `setup-claude` now puts `.relatehack/` and `settings.local.json` in `.git/info/exclude`, so other repos (work repos
   in particular) can't commit them.
 
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
+- **Index module-level constants** as symbols, with edges to the functions that read them, alongside the
+  typed-receiver work.
 - **Resolve calls through type-annotated parameters** (Python `x: Cls`, TS `x: Cls`), including closures over an
   enclosing function's parameters, at confidence 0.9. Add conformance cases authored from semantics, bump
   `EXTRACTOR_VERSION`, and re-measure the unresolved share.

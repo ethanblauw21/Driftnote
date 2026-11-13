@@ -207,3 +207,15 @@ def test_rerunning_setup_replaces_a_broken_hook_entry(tmp_path):
 def test_reindex_accepts_a_string_root(repo):
     root, store, lid, e, tmp = repo
     assert hook.reindex(hook.Config(store=store, repo="fx", root=str(root)))["invariants"] == "ok"
+
+
+def test_reads_show_only_lessons_on_the_code_read_but_edits_walk(repo):
+    root, store, lid, e, tmp = repo  # lid is on Base.fail, 1 hop from Engine.step
+    read = {"tool_name": "Read", "cwd": str(root),
+            "tool_input": {"file_path": str(root / "pkg" / "core.py"), "offset": 12, "limit": 4}}
+    assert _run(["claude-code"], read, e).stdout == ""
+    assert lid in _run(["claude-code"], _edit_step(root), e).stdout
+    wider = {**e, "RELATEHACK_READ_HOPS": "1"}
+    assert lid in _run(["claude-code"], read, wider).stdout
+    log = [json.loads(x) for x in (tmp / "hook.jsonl").read_text().splitlines()]
+    assert [r["max_hops"] for r in log] == [0, 2, 1]

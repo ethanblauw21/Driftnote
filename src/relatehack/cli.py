@@ -130,8 +130,9 @@ def cmd_lesson(args) -> int:
 
 
 def cmd_feedback(args) -> int:
+    root, _ = _ctx(args)
     with env.store(args.store, write=True) as con:
-        print(json.dumps(L.feedback(con, args.id, args.outcome, note=args.note or "", path=args.path)))
+        print(json.dumps(L.feedback(con, args.id, args.outcome, note=args.note or "", path=args.path, root=root)))
     return 0
 
 
@@ -259,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     fb.add_argument("outcome", choices=L.OUTCOMES + tuple(L.OUTCOME_ALIASES))
     fb.add_argument("--note")
     fb.add_argument("--path", help="the file being changed when the lesson was shown")
-    lesson_args(fb, need_repo=False)
+    lesson_args(fb)
     fb.set_defaults(fn=cmd_feedback)
     su = sub.add_parser("supersede", help="replace a lesson with a corrected one")
     su.add_argument("id")
