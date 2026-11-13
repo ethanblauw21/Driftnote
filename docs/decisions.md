@@ -227,13 +227,41 @@
 - `setup-claude` now puts `.relatehack/` and `settings.local.json` in `.git/info/exclude`, so other repos (work repos
   in particular) can't commit them.
 
+### 2026-11-13 (typed receivers, extractor v4)
+- **Calls through explicitly annotated parameters and locals now resolve.** `x.attr()` resolves when `x` has an
+  annotation in its own function or an enclosing one (closures). The annotation is reduced by
+  `model.simple_type`: quotes, `Optional[...]`, `| None`/`| undefined` and generic arguments are stripped, and
+  unions of two real types give nothing. The annotated name must itself resolve with proof (never the 0.5
+  bare-name guess) to an in-repo class or interface that defines or inherits `attr`, or to an External.
+  Confidence 0.9, `via: typed`.
+- **Constructor inference is deliberately not done.** `py_basic` (`e = Engine(); e.start()`) and `ts_basic`
+  (`q.push`) specify those receivers as unresolved, and the fixtures are spec, not output. Inferring from
+  constructors would be a spec change, to be decided on its own.
+- New fixtures `py_typed` and `ts_typed`, authored from semantics, cover: a closure over an annotated
+  parameter, a string annotation, `X | None`, `Optional`, an inherited member, an annotated local, an ambiguous
+  union, a missing member, an interface-typed receiver (unresolved: an interface method has no body), a library
+  type (`Path.exists`, `Map.get`), a constructor-assigned variable (unresolved) and an annotation naming a class
+  that isn't imported (unresolved). Mutation-checked: disabling typed resolution fails both fixtures, and
+  accepting the bare-name guess for the annotation fails exactly the `not_imported` case.
+- Effect (measured, v3 → v4):
+
+| repo | calls | proven in-repo | unresolved |
+|---|---|---|---|
+| click | 2,101 | 555 → 605 | 676 → 560 (−17%) |
+| p-queue | 163 | 53 → 53 | 71 → 71 |
+| zustand | 209 | 40 → 40 | 124 → 121 |
+| this repo | 2,126 → 2,176 (its own source changed) | 715 → 768 | 892 → 800 |
+
+  p-queue and zustand barely move: their receivers are mostly unannotated locals and `this.#private` fields.
+- **The lesson that motivated it now arrives** (measured): editing `build.schema` in `mcp_server.py` surfaces the
+  store-lock lesson as `callee Server.rows, 1 hop`. With v3 that path didn't exist.
+- The retrieval eval was not re-run. Only the `graph` arm walks CALLS, and retrieval is frozen.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
-- **Index module-level constants** as symbols, with edges to the functions that read them, alongside the
-  typed-receiver work.
-- **Resolve calls through type-annotated parameters** (Python `x: Cls`, TS `x: Cls`), including closures over an
-  enclosing function's parameters, at confidence 0.9. Add conformance cases authored from semantics, bump
-  `EXTRACTOR_VERSION`, and re-measure the unresolved share.
+- **Index module-level constants** as symbols, with edges to the functions that read them (next PR).
+- Decide on constructor inference (`e = Engine()`, then `e.start()`). It would close more of p-queue's and
+  zustand's gap, but it changes what `py_basic` and `ts_basic` specify.
 - Candidate, pending log evidence: stay silent on comment-only or whitespace-only Edits. PreToolUse sees
   `old_string` and `new_string`, so the hook can tell when no code changes.
 - The lesson gold set and eval 2 (hook retrieval vs a 0-hop baseline), including caller-at-2-hops against

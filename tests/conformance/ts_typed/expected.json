@@ -1,0 +1,39 @@
+{
+  "_note": "Authored from TypeScript semantics, not from parser output. Never edit to match the extractor. Calls through an explicitly annotated parameter or local resolve to the annotated class's member. An interface method signature is not a symbol, so a call through an interface-typed receiver stays unresolved, as do unions of two real types, missing members and unannotated variables. Types are not inferred from `new` (constructed), matching ts_basic's q.push.",
+  "symbols": [
+    ["src/store.ts::Rows", "interface"],
+    ["src/store.ts::Store", "class"],
+    ["src/store.ts::Store.rows", "method"],
+    ["src/store.ts::Store.walk", "method"],
+    ["src/store.ts::Child", "class"],
+    ["src/store.ts::build", "function"],
+    ["src/store.ts::build.tool", "function"],
+    ["src/store.ts::optional", "function"],
+    ["src/store.ts::unionUndefined", "function"],
+    ["src/store.ts::inherited", "function"],
+    ["src/store.ts::viaInterface", "function"],
+    ["src/store.ts::localAnnotation", "function"],
+    ["src/store.ts::ambiguous", "function"],
+    ["src/store.ts::missing", "function"],
+    ["src/store.ts::generic", "function"],
+    ["src/store.ts::constructed", "function"]
+  ],
+  "edges": [
+    ["IMPLEMENTS", "src/store.ts::Store", "Rows", "src/store.ts::Rows"],
+    ["EXTENDS", "src/store.ts::Child", "Store", "src/store.ts::Store"],
+    ["CALLS", "src/store.ts::Store.walk", "this.rows", "src/store.ts::Store.rows"],
+    ["CALLS", "src/store.ts::build.tool", "srv.rows", "src/store.ts::Store.rows"],
+    ["CALLS", "src/store.ts::optional", "other.rows", "unresolved"],
+    ["CALLS", "src/store.ts::optional", "srv.rows", "src/store.ts::Store.rows"],
+    ["CALLS", "src/store.ts::unionUndefined", "srv.walk", "src/store.ts::Store.walk"],
+    ["CALLS", "src/store.ts::inherited", "c.walk", "src/store.ts::Store.walk"],
+    ["CALLS", "src/store.ts::viaInterface", "r.rows", "unresolved"],
+    ["CALLS", "src/store.ts::localAnnotation", "Store", "src/store.ts::Store"],
+    ["CALLS", "src/store.ts::localAnnotation", "s.rows", "src/store.ts::Store.rows"],
+    ["CALLS", "src/store.ts::ambiguous", "u.rows", "unresolved"],
+    ["CALLS", "src/store.ts::missing", "srv.nope", "unresolved"],
+    ["CALLS", "src/store.ts::generic", "m.get", "ext:global#Map.get"],
+    ["CALLS", "src/store.ts::constructed", "Store", "src/store.ts::Store"],
+    ["CALLS", "src/store.ts::constructed", "e.rows", "unresolved"]
+  ]
+}

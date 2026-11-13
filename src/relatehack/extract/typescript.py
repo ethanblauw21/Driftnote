@@ -4,7 +4,7 @@ import tree_sitter_typescript
 from tree_sitter import Language, Node, Parser
 
 from ..hashing import body_hash, content_hash, normalize
-from .model import Binding, FileFacts, Ref, Sym
+from .model import Binding, FileFacts, Ref, Sym, simple_type
 
 TS = Language(tree_sitter_typescript.language_typescript())
 TSX = Language(tree_sitter_typescript.language_tsx())
@@ -92,6 +92,11 @@ class _Walker:
         if t == "variable_declarator":
             value = node.child_by_field_name("value")
             name = node.child_by_field_name("name")
+            ann = node.child_by_field_name("type")
+            if ann is not None and name is not None and name.type == "identifier" and scope in self.facts.var_types:
+                ty = simple_type(_text(ann))  # `const s: Server = ...` inside a function
+                if ty:
+                    self.facts.var_types[scope][_text(name)] = ty
             if value is not None and name is not None and name.type == "identifier" and value.type in _FUNC_VALUES:
                 decl = node.parent if node.parent is not None and len(node.parent.named_children) == 1 else node
                 self._define(value, decl, _text(name), "function", scope, cls)
@@ -145,6 +150,15 @@ class _Walker:
         elif kind in ("function", "method"):
             body = node.child_by_field_name("body")
             params = node.child_by_field_name("parameters")
+            types = self.facts.var_types.setdefault(full, {})
+            for p in params.named_children if params is not None else []:
+                if p.type not in ("required_parameter", "optional_parameter"):
+                    continue
+                pat = p.child_by_field_name("pattern") or (p.named_children[0] if p.named_children else None)
+                ann = p.child_by_field_name("type")
+                ty = simple_type(_text(ann)) if ann is not None else None
+                if pat is not None and pat.type == "identifier" and ty:
+                    types[_text(pat)] = ty
             if params is not None:  # default values can call things
                 self.walk(params, full, cls)
             if body is not None and body.type == "statement_block":
