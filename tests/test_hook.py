@@ -202,3 +202,8 @@ def test_rerunning_setup_replaces_a_broken_hook_entry(tmp_path):
     cmds = [h["command"] for g in pre for h in g["hooks"]]
     assert broken not in cmds and sum("relatehack-hook" in c for c in cmds) == 1
     assert {"matcher": "Bash", "hooks": []} in pre  # the user's own group is left alone
+
+
+def test_reindex_accepts_a_string_root(repo):
+    root, store, lid, e, tmp = repo
+    assert hook.reindex(hook.Config(store=store, repo="fx", root=str(root)))["invariants"] == "ok"

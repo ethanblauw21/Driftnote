@@ -84,7 +84,7 @@ def resolve(event: dict, cfg: Config, cwd: str | None = None) -> tuple[Path, str
     if not p.is_absolute():
         p = Path(cwd or os.getcwd()) / p
     p = p.resolve()
-    root = (cfg.root or _git_root(p) or Path(cwd or os.getcwd())).resolve()
+    root = Path(cfg.root or _git_root(p) or cwd or os.getcwd()).resolve()
     try:
         rel = p.relative_to(root).as_posix()
     except ValueError:
@@ -190,7 +190,7 @@ def reindex(cfg: Config, cwd: str | None = None) -> dict:
     from .store import invariants
     from .store.ingest import BrokenAnchoredFiles, ingest
 
-    root = (cfg.root or _git_root(Path(cwd or os.getcwd())) or Path(cwd or os.getcwd())).resolve()
+    root = Path(cfg.root or _git_root(Path(cwd or os.getcwd())) or cwd or os.getcwd()).resolve()  # str or Path
     repo = cfg.repo or root.name
     with env.store(cfg.store, write=True, wait=2.0) as con:
         ex = extract_repo(root, repo)

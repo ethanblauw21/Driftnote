@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .extract import FRONTENDS
-from .hashing import content_hash, symbol_id
+from .hashing import content_hash, shape_hash, symbol_id
 from .store.ingest import now_ms
 
 KINDS = ("pitfall", "convention", "fix", "fact")
@@ -93,10 +93,33 @@ def resolve_target(cur, repo: str, ref: str) -> dict:
 
 # ---- writes -------------------------------------------------------------------------------
 
+def _fingerprint_now(cur, repo: str, root, targets: dict) -> None:
+    """Replace each target's indexed hash with the working tree's, when the file changed since the last index.
+    A lesson is about the code as it is when written, which is usually just after it was fixed. With the index's
+    hash it would be born stale (found dogfooding, 2026-11-13)."""
+    live = Live(cur, repo, root)
+    for t in targets.values():
+        view = live.file(t["path"])
+        if view is None:
+            continue
+        if view.deleted:
+            raise LessonError(f"{t['path']} is gone from the working tree; anchor the lesson where the code is now")
+        if t["kind"] == "file":
+            t["hash"] = view.content_hash
+            continue
+        now = view.symbols.get(t["id"])
+        if now is None:
+            raise LessonError(f"{t['fqn']} isn't in {t['path']} as it is now"
+                              + (" (the file has a syntax error; fix it first)" if view.broken else
+                                 "; run reindex, then anchor to its current name"))
+        t["hash"], t["shape"] = now["hash"], now["shape"]
+
+
 def remember(con, repo: str, text: str, anchors: list[str], kind: str = "pitfall", polarity: str = "dont",
-             body: str = "", session: str | None = None) -> dict:
+             body: str = "", session: str | None = None, root=None) -> dict:
     """Write a lesson anchored to code, or reinforce the active lesson that already says the same thing
-    about the same targets. Returns {id, action: created|reinforced, anchors}."""
+    about the same targets. Returns {id, action: created|reinforced, anchors}.
+    With `root` (the repo on disk), each anchor is fingerprinted from the working tree, not the index."""
     text = " ".join(text.split())
     if not text:
         raise LessonError("lesson text is empty")
@@ -111,6 +134,8 @@ def remember(con, repo: str, text: str, anchors: list[str], kind: str = "pitfall
         raise LessonError("a lesson needs at least one anchor (a symbol fqn or a file path)")
     cur = con.cursor()
     targets = {t["id"]: t for t in (resolve_target(cur, repo, a) for a in anchors)}
+    if root is not None:
+        _fingerprint_now(cur, repo, root, targets)
     now = now_ms()
 
     for c in _rows(cur, "MATCH (l:Lesson {repo: $repo, state: 'active'})-[:ANCHORED]->(a:Anchor) "
@@ -149,7 +174,7 @@ def _lesson_row(cur, lesson_id: str) -> dict:
 
 
 def supersede(con, old_id: str, text: str, anchors: list[str] | None = None, kind: str | None = None,
-              body: str = "", session: str | None = None) -> dict:
+              body: str = "", session: str | None = None, root=None) -> dict:
     """Replace a lesson with a corrected one. By default the new lesson anchors to the old one's live targets."""
     cur = con.cursor()
     old = _lesson_row(cur, old_id)
@@ -165,7 +190,7 @@ def supersede(con, old_id: str, text: str, anchors: list[str] | None = None, kin
     # Retire first, so dedupe can't fold the replacement back into the lesson it replaces.
     _rows(cur, "MATCH (l:Lesson {id: $id}) SET l.state = 'superseded', l.updated_at = $now",
           {"id": old_id, "now": now_ms()})
-    new = remember(con, old["repo"], text, anchors, kind or old["kind"], old["polarity"], body, session)
+    new = remember(con, old["repo"], text, anchors, kind or old["kind"], old["polarity"], body, session, root)
     _rows(cur, "MATCH (n:Lesson {id: $new}), (o:Lesson {id: $old}) MERGE (n)-[:SUPERSEDES]->(o)",
           {"new": new["id"], "old": old_id})
     return {**new, "superseded": old_id}
@@ -296,7 +321,8 @@ class Live:
             self.tiers["broken"] += facts.parse_error
             for s in facts.symbols:
                 view.symbols[symbol_id(self.repo, path, s.scope)] = {
-                    "hash": s.body_hash, "start": s.start_line, "end": s.end_line, "scope": s.scope}
+                    "hash": s.body_hash, "shape": shape_hash(s.body, s.name), "start": s.start_line,
+                    "end": s.end_line, "scope": s.scope}
         return view
 
 
@@ -509,13 +535,13 @@ def export(cur, repo: str) -> list[dict]:
     """Active lessons as plain records whose anchors are fqns or file paths, so they can be re-imported into
     another store (another machine, a fresh index) and re-resolved there."""
     return [{"text": r["text"], "body": r["body"] or "", "kind": r["kind"], "polarity": r["polarity"],
-             "anchors": r["anchors"]}
+             "anchors": sorted(r["anchors"])}  # sorted: collect() order isn't stable, and re-exports churned
             for r in _rows(cur, "MATCH (l:Lesson {repo: $repo, state: 'active'})-[:ANCHORED]->(a:Anchor) "
                                 "RETURN l.text AS text, l.body AS body, l.kind AS kind, l.polarity AS polarity, "
                                 "l.created_at AS c, collect(a.fqn_at_write) AS anchors ORDER BY c", {"repo": repo})]
 
 
-def import_(con, repo: str, records: list[dict], dry_run: bool = False) -> dict:
+def import_(con, repo: str, records: list[dict], dry_run: bool = False, root=None) -> dict:
     """remember() each record. Records whose anchors don't resolve in this store are reported with the reason,
     not fatal. With dry_run, nothing is written: every record is checked and the report says what would happen,
     so a converted lesson file can be fixed before it touches the store."""
@@ -531,7 +557,7 @@ def import_(con, repo: str, records: list[dict], dry_run: bool = False) -> dict:
                 done.append("ok")
             else:
                 done.append(remember(con, repo, rec["text"], rec["anchors"], rec.get("kind", "pitfall"),
-                                     rec.get("polarity", "dont"), rec.get("body", ""))["action"])
+                                     rec.get("polarity", "dont"), rec.get("body", ""), root=root)["action"])
         except (LessonError, KeyError, TypeError) as e:
             skipped.append({"line": n, "text": rec.get("text") if isinstance(rec, dict) else None, "error": str(e)})
     if dry_run:

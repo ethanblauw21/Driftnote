@@ -399,3 +399,29 @@ def test_a_broken_file_without_lessons_still_indexes(world):
     world.remember("step must not swallow fail", [STEP])  # a lesson in core.py only
     _break_before_helper(world)  # util.py has no lessons
     world.index()  # no refusal
+
+
+# ---- writing a lesson right after changing the code (found dogfooding, 2026-11-13) --------
+
+def test_lesson_written_after_an_unindexed_edit_is_born_fresh(world):
+    world.edit("pkg/util.py", "    return n\n", "    return n + 0\n")  # the fix, not yet re-indexed
+    with env.store(world.store, write=True) as con:
+        stale_way = L.remember(con, "fx", "helper may return its input unchanged", [HELPER])["id"]
+        live_way = L.remember(con, "fx", "helper must return a new int, never the same object", [HELPER],
+                              root=world.root)["id"]
+    assert world.status(stale_way) == "stale"  # the old behaviour: the index's pre-edit hash
+    assert world.status(live_way) == "fresh"
+    world.index()
+    assert world.status(live_way, live=False) == "fresh"
+
+
+def test_remember_refuses_code_that_is_gone_from_the_working_tree(world):
+    world.edit("pkg/util.py", "def helper(n):\n    return n\n", "")
+    with env.store(world.store, write=True) as con, pytest.raises(L.LessonError, match="as it is now"):
+        L.remember(con, "fx", "helper must stay pure", [HELPER], root=world.root)
+
+
+def test_export_sorts_anchors_so_reexports_do_not_churn(world):
+    world.remember("start and make both build an Engine", [START, MAKE])
+    with env.store(world.store) as con:
+        assert L.export(con.cursor(), "fx")[0]["anchors"] == sorted([START, MAKE])

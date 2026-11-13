@@ -113,7 +113,7 @@ def setup(root: Path, repo: str | None = None, store: str | None = None, index: 
             from .lessons import import_
             recs = [json.loads(x) for x in seed.read_text(encoding="utf-8").splitlines() if x.strip()]
             with env.store(str(store_path), write=True) as con:
-                indexed["seed_lessons"] = import_(con, repo, recs)
+                indexed["seed_lessons"] = import_(con, repo, recs, root=root)
 
     settings_path = root / ".claude" / "settings.local.json"
     settings_path.parent.mkdir(exist_ok=True)
