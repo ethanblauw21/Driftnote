@@ -106,20 +106,29 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
     from . import env, lessons  # imported late: a misconfigured hook should cost as little as possible
 
     t0 = time.perf_counter()
-    where = resolve(event, cfg, cwd)
+    try:
+        where = resolve(event, cfg, cwd)
+    except Exception as e:  # noqa: BLE001 - the hook must fail open, but say why in the log
+        _log_outcome(cfg, event, "error", t0, error=_err(e))
+        return []
     if where is None:
+        _log_outcome(cfg, event, "outside_root", t0, root=str(cfg.root), cwd=cwd)
         return []
     root, repo, rel, ranges = where
+    needle_missing = ranges is None and bool(event.get("old_strings")) and event.get("ranges") is None
     hops = lessons.MAX_HOPS
     if str(event.get("tool", "")).lower() == "read":
         hops = int(os.environ.get("RELATEHACK_READ_HOPS", READ_HOPS))
+    outcome, error, live = "ok", None, None
     try:
         with env.store(cfg.store, wait=STORE_WAIT) as con:
             cur = con.cursor()
             live = lessons.Live(cur, repo, root)
             ptrs = lessons.for_location(cur, repo, rel, ranges, n=MAX_POINTERS, live=live, max_hops=hops)
     except env.StoreBusy:
-        ptrs, live = [], None
+        ptrs, outcome = [], "busy"
+    except Exception as e:  # noqa: BLE001 - fail open, but leave a trace
+        ptrs, outcome, error = [], "error", _err(e)
     lines = []
     if ptrs:
         span = "" if ranges is None else " " + ", ".join(f"{a}-{b}" if a != b else f"{a}" for a, b in ranges)
@@ -128,11 +137,31 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
                      "report: feedback helped|not_applicable|wrong):")
         lines += ["  " + p.line() for p in ptrs]
     if cfg.log:
-        _log(cfg.log, {"at": time.time(), "session": event.get("session"), "tool": event.get("tool"), "repo": repo,
-                       "path": rel, "ranges": ranges, "max_hops": hops,
-                       "shown": [{"id": p.id, "status": p.status, "hops": p.hops, "dir": p.dir} for p in ptrs],
-                       "tiers": live.tiers if live else None, "ms": round((time.perf_counter() - t0) * 1000, 1)})
+        rec = {"at": time.time(), "session": event.get("session"), "tool": event.get("tool"), "repo": repo,
+               "path": rel, "ranges": ranges, "max_hops": hops, "outcome": outcome,
+               "shown": [{"id": p.id, "status": p.status, "hops": p.hops, "dir": p.dir} for p in ptrs],
+               "tiers": live.tiers if live else None, "ms": round((time.perf_counter() - t0) * 1000, 1)}
+        if needle_missing:
+            rec["needle_missing"] = True  # old_string not found in the file on disk: fell back to whole file
+        if error:
+            rec["error"] = error
+        _log(cfg.log, rec)
     return lines
+
+
+def _err(e: BaseException) -> str:
+    """Exception type, message and innermost frame, for hook.jsonl."""
+    import traceback
+    tb = traceback.extract_tb(e.__traceback__)
+    where = f" at {Path(tb[-1].filename).name}:{tb[-1].lineno} {tb[-1].name}" if tb else ""
+    return f"{type(e).__name__}: {e}"[:300] + where
+
+
+def _log_outcome(cfg: "Config", event: dict, outcome: str, t0: float, **extra) -> None:
+    if cfg.log:
+        _log(cfg.log, {"at": time.time(), "session": event.get("session"), "tool": event.get("tool"),
+                       "path": event.get("path"), "outcome": outcome, "shown": [],
+                       "ms": round((time.perf_counter() - t0) * 1000, 1), **extra})
 
 
 def _log(path: str, rec: dict) -> None:
@@ -239,6 +268,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     except Exception as e:  # never break the agent's tool call
         print(f"relatehack-hook: {type(e).__name__}: {e}", file=sys.stderr)
+        log = os.environ.get("RELATEHACK_HOOK_LOG")
+        if log:
+            _log(log, {"at": time.time(), "mode": mode, "outcome": "error", "shown": [], "error": _err(e)})
     return 0
 
 

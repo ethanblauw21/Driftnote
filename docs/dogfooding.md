@@ -111,7 +111,8 @@ because it's the test set for that work.
 ## What to look at afterwards
 
 Every hook call appends one JSON line to `.relatehack/hook.jsonl`: the path, the ranges, the lesson ids it showed,
-their status, hops and direction, which tier of the freshness check settled each file, and the time taken. This log
+their status, hops and direction, which tier of the freshness check settled each file, and the time taken. It
+also records an `outcome`: `ok`, `busy` (the store was locked, so nothing was shown), `error` (with the exception and the line it came from) or `outside_root`. `needle_missing: true` means the Edit's `old_string` wasn't found on disk, so the whole file was used. An empty `shown` with `outcome: ok` means there really were no lessons. This log
 is the raw material for eval 2 (`docs/lessons-design.md`). It shows which pointers were noise, which were missing,
 and whether 2-hop caller lessons earn their place.
 
