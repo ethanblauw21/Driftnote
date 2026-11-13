@@ -105,9 +105,14 @@ Ranked by value to the judges:
    there's no data concern).
 2. **A second agent adapter** (Codex or another CLI agent). This shows the hook core really is agent-neutral, as
    designed.
-3. **Concept anchors** with the fixed vocabulary, if phase 2 skipped them.
-4. **Held-out eval run** for retrieval and hook gold on lru-cache and bullmq, reported separately.
-5. **Retrieval polish** from the `HANDOFF.md` list. Last, because judges weigh it least.
+3. **Shared lessons across projects** (`docs/lessons-design.md`, "Shared lessons across projects"). This needs the
+   External and Command anchors from phase 2. It adds a per-machine commons store, publishing only with the user's
+   explicit approval, and freshness by tool identity. Demo: a lesson learned in one project prevents the same
+   mistake in another. It's the strongest fit for the "Context, Connected" theme, so it comes first if phase 2
+   finishes early.
+4. **Concept anchors** with the fixed vocabulary, if phase 2 skipped them.
+5. **Held-out eval run** for retrieval and hook gold on lru-cache and bullmq, reported separately.
+6. **Retrieval polish** from the `HANDOFF.md` list. Last, because judges weigh it least.
 
 ## Explicitly out of scope
 

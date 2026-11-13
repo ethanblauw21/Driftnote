@@ -261,6 +261,94 @@ Open question: should lesson text be embedded? jina-v2-base-code is a code model
 without vectors on lessons. Anchors carry most of the retrieval weight here, and adding a second embedding model
 breaks the one-model rule in the store.
 
+## Shared lessons across projects (planned, after phase 2's non-code anchors)
+
+Status: design only. Nothing here is built.
+
+### Why, and what can be shared
+
+Each project's store stays private by default. Some lessons belong to more than one project, though. A project
+that builds a command line tool may find a dangerous failure while testing it. Every other project that runs the
+tool should get that lesson too.
+
+Whether a lesson can be shared depends on its anchor:
+
+- **Symbol and file anchors stay local.** An fqn like `src/app/db.py::connect` means nothing outside its repo.
+- **Command, library and concept anchors can be shared.** These things exist in many projects at once. A consumer
+  project already has `:External` nodes for the libraries it calls, and will have `:Command` nodes for the
+  commands it runs, so a shared lesson has something to attach to there.
+
+**Publishing is re-anchoring, not copying.** A lesson found inside a tool's own code is anchored to an internal
+function, which no other project can see. Publishing it translates the anchor to the tool's public identity, the
+command or package name that consumers actually use. That's the only part of the tool other projects have in
+their graphs.
+
+### Where shared lessons live
+
+- One **commons store per machine** (for example `~/.relatehack/commons.rl`), separate from every project store. A
+  work machine and a home machine have different commons, so work and personal lessons never mix.
+- A project **advertises** chosen lessons to the commons. It never shares a whole store. The idea of agents
+  advertising chosen memory as shared comes from the author's arming-room project, which is credited as prior art.
+  The idea is borrowed; no code is.
+- The hook queries the project store and then the commons, and merges the results. Relate can't join two `.rl`
+  files in one query, so it's two short queries. Both are opened per call, as everywhere else. The commons query
+  is restricted to lessons whose anchors match the project's own `:External` and `:Command` nodes.
+
+### Publishing needs the user's explicit approval
+
+- It's never automatic. An agent may propose that a lesson be published. Publishing happens only after an explicit
+  yes from the user for that lesson, with a no available.
+- The approval is recorded on the published lesson: who approved it, when, from which source project, and the
+  original anchor.
+- Any future delegate allowed to approve on the user's behalf, such as a session supervisor, must be recorded as a
+  distinct approver. It would be opt-in per source, and is out of scope until then.
+- Unpublishing removes the lesson from the commons. Consumers then stop seeing it on their next hook call.
+
+### Shared lessons are untrusted input
+
+A shared lesson is text written by one agent that is then put into another agent's context, so it's a prompt
+injection path. A confused agent, or hostile content an agent read, could plant a bad lesson that sharing would
+spread.
+
+- The explicit-approval gate above is the main control.
+- Every shared pointer is labelled with its source project, so the consuming agent and the user can tell it
+  from a local lesson.
+- Each project chooses which sources it accepts, and `feedback wrong` from a consumer flags the lesson back to
+  the source for review.
+- Shared lesson text keeps the same 240-character pointer limit, and the hook presents it as a note about the
+  tool, never as an instruction.
+
+### Freshness of shared lessons: an identity ladder
+
+Code lessons go stale when a body hash changes. Shared lessons go stale when the **tool's identity** changes. Each
+published lesson records the identity it was verified against, and a consumer computes the identity it actually
+uses. A mismatch shows as `unverified for this version`, not `stale`: the lesson is probably still relevant,
+just not re-checked.
+
+The identity is the first rung of this ladder that's available:
+
+1. **A declared version.** Package metadata, a lockfile entry, or `tool --version`.
+2. **A commit.** The tool's git HEAD, plus a dirty flag if its working tree has uncommitted changes.
+3. **A surface hash**, for tools with no version and no repo. This is the graph-native rung. Take the tool's entry
+   point symbol and every in-repo symbol reachable from it over proven `CALLS` edges, sort their `body_hash`
+   values, and hash the sorted list. Only changes to code the command actually runs change the identity.
+4. **A file hash** of the executable, when there's no source at all.
+
+A hash of the whole folder (every file sorted by path, then hashed in order, as in the author's homelab drift
+check) is deterministic and cheap. Here it's the right *filter* but the wrong *identity*. A README edit or a new
+test would mark every shared lesson about the tool as unverified, the same over-sensitivity that makes
+file-level anchors weaker than symbol anchors. So it plays the role tiers 1–2 play in the lazy check. If the
+folder hash is unchanged, nothing changed and the stored identity holds. If it changed, compute the surface hash
+to see whether anything the command runs changed.
+
+### Open questions
+
+- How a consumer resolves a command it runs to the tool's source folder, to compute rungs 2–3. Options are an
+  explicit mapping recorded at publish time, or the tool's install location.
+- Whether concept lessons are ever shareable, given that concepts need the fixed vocabulary first.
+- Measuring it: a lesson learned in project A should prevent the same mistake in project B, as a judged
+  behaviour A/B like eval 3.
+
 ## Evaluation
 
 Three evals, built in this order. The first two are deterministic and run on every change.
