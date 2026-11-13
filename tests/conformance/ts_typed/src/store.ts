@@ -59,3 +59,26 @@ export function constructed() {
   const e = new Store();
   return e.rows("c"); // no annotation: the type is not inferred from the constructor
 }
+
+export function makeStore() {
+  return new Store();
+}
+
+export function reassigned() {
+  let e = new Store();
+  e = new Child();
+  return e.rows("r"); // bound twice: which class it holds here isn't known
+}
+
+export function fromFactory() {
+  const e = makeStore();
+  return e.rows("f"); // a factory function's result has no stated type
+}
+
+export function shadowed(srv: Store) {
+  function inner() {
+    const srv = makeStore();
+    return srv.rows("s"); // the inner binding hides the annotated parameter
+  }
+  return inner;
+}

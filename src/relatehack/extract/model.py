@@ -73,3 +73,9 @@ class FileFacts:
     parse_error: bool = False  # tree-sitter recovered from a syntax error: symbols after it may be missing
     # function scope -> {parameter or local variable: annotated class name}, from explicit annotations only
     var_types: dict[str, dict[str, str]] = field(default_factory=dict)
+    # function scope -> {local variable: raw callee of `x = Cls(...)` / `x = new Cls()`}; the resolver uses it
+    # only when the variable is bound exactly once in that scope and the callee is an in-repo class
+    var_ctors: dict[str, dict[str, str]] = field(default_factory=dict)
+    # function scope -> {name: times bound there (parameters, assignments, loop targets, ...)}; a binding with no
+    # type information hides an annotated name of the same spelling in an enclosing function
+    var_binds: dict[str, dict[str, int]] = field(default_factory=dict)

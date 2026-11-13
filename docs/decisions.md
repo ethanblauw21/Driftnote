@@ -234,9 +234,8 @@
   unions of two real types give nothing. The annotated name must itself resolve with proof (never the 0.5
   bare-name guess) to an in-repo class or interface that defines or inherits `attr`, or to an External.
   Confidence 0.9, `via: typed`.
-- **Constructor inference is deliberately not done.** `py_basic` (`e = Engine(); e.start()`) and `ts_basic`
-  (`q.push`) specify those receivers as unresolved, and the fixtures are spec, not output. Inferring from
-  constructors would be a spec change, to be decided on its own.
+- Constructor inference was left out of v4 because `py_basic` specified `e.start` as unresolved. It was decided
+  and added in v5 (below).
 - New fixtures `py_typed` and `ts_typed`, authored from semantics, cover: a closure over an annotated
   parameter, a string annotation, `X | None`, `Optional`, an inherited member, an annotated local, an ambiguous
   union, a missing member, an interface-typed receiver (unresolved: an interface method has no body), a library
@@ -257,11 +256,40 @@
   store-lock lesson as `callee Server.rows, 1 hop`. With v3 that path didn't exist.
 - The retrieval eval was not re-run. Only the `graph` arm walks CALLS, and retrieval is frozen.
 
+### 2026-11-13 (constructor inference, extractor v5)
+- **Decided by the author: infer a local's class from a single constructor binding.** This is a deliberate spec change.
+  `py_basic`'s `e = Engine(); e.start()` now resolves to `Engine.start`, and the fixture note records the decision.
+  `ts_basic`'s `q = makeQueue()` stays unresolved, because it's a factory, not a constructor.
+- The rules:
+  - the local must be bound **exactly once** in its function, counting parameters, assignments, augmented
+    assignments, loop and `with`/`except` targets, walrus, and `global`/`nonlocal`, which disqualify;
+  - the callee must resolve with proof to an **in-repo class**. A library call's result type isn't known from its
+    name.
+  - **The nearest binding wins:** a function that rebinds a name without type information hides an annotated name
+    in an enclosing function. This closes a bug in v4, where an inner `srv = make_store()` would have fallen
+    through to the outer `srv: Store`.
+- Fixtures: `py_typed` and `ts_typed` add `reassigned`, `from_factory`, `shadowed` and `shadowed_by_name`, all
+  unresolved. Mutation-checked: dropping bound-exactly-once fails `reassigned` in both languages, and dropping
+  nearest-binding-wins fails `shadowed` (TS) and `shadowed_by_name` (Python).
+- **Effect is small** (measured, v4 → v5). click: 5 `ctor` edges, unresolved 560 → 555. p-queue and zustand: 0.
+  This repo: 9 `ctor` edges.
+- **Where the remaining unresolved calls are** (measured, v5):
+
+| repo | unresolved | largest categories |
+|---|---|---|
+| p-queue | 71 | `this.#private.x()` 35%; `this.x()` not found (members of the external `EventEmitter` base) 28%; bare call of an untyped param 18% |
+| zustand | 121 | `x.m()` on an untyped param/local 46%; bare call of an untyped param 36%; a call on an expression result 17% |
+| click | 555 | `x.m()` on an untyped param/local 38%; a call on an expression result 28%; `self.x.m()` on a field 15% |
+
+  **Field types** are the next real lever: `self.x = Cls()` in `__init__`, and TS field declarations like
+  `#q: PriorityQueue`. They cover p-queue's largest category and click's 15%. Members of an external base could
+  map to Externals (`EventEmitter.emit`). Zustand's gap is untyped callback parameters, which static resolution
+  can't close.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - **Index module-level constants** as symbols, with edges to the functions that read them (next PR).
-- Decide on constructor inference (`e = Engine()`, then `e.start()`). It would close more of p-queue's and
-  zustand's gap, but it changes what `py_basic` and `ts_basic` specify.
+- Field types (`self.x = Cls()` in `__init__`, TS field annotations), and members of external bases, as Externals.
 - Candidate, pending log evidence: stay silent on comment-only or whitespace-only Edits. PreToolUse sees
   `old_string` and `new_string`, so the hook can tell when no code changes.
 - The lesson gold set and eval 2 (hook retrieval vs a 0-hop baseline), including caller-at-2-hops against

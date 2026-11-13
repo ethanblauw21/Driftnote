@@ -41,10 +41,31 @@ def _docstring(body: Node | None) -> str:
     return ""
 
 
+_PATTERNS = ("pattern_list", "tuple_pattern", "list_pattern", "list_splat_pattern", "parenthesized_expression",
+             "expression_list", "tuple", "list")
+
+
+def _targets(node: Node | None) -> list[str]:
+    """Names a binding target binds: `x`, `a, b`, `(a, *rest)`. Attributes and subscripts bind no local name."""
+    if node is None:
+        return []
+    if node.type == "identifier":
+        return [_text(node)]
+    if node.type in _PATTERNS:
+        return [n for c in node.named_children for n in _targets(c)]
+    return []
+
+
 class _Walker:
     def __init__(self, path: str):
         self.facts = FileFacts(path=path, lang="python", content_hash="")
         self._seen: dict[str, int] = {}
+
+    def _bind(self, scope: str | None, names: list[str], times: int = 1) -> None:
+        if scope in self.facts.var_binds:
+            b = self.facts.var_binds[scope]
+            for n in names:
+                b[n] = b.get(n, 0) + times
 
     def _unique(self, scope: str) -> str:
         n = self._seen.get(scope, 0) + 1
@@ -71,11 +92,28 @@ class _Walker:
             return
         if t == "call":
             self.facts.refs.append(Ref("CALLS", scope, dotted(node.child_by_field_name("function")), node.start_point[0] + 1, cls))
-        elif t == "assignment" and scope in self.facts.var_types:  # `cur: Cursor = ...` inside a function
-            ann, left = node.child_by_field_name("type"), node.child_by_field_name("left")
+        elif t == "assignment" and scope in self.facts.var_types:
+            ann, left, right = (node.child_by_field_name(f) for f in ("type", "left", "right"))
             ty = simple_type(_text(ann)) if ann is not None else None
-            if ty and left is not None and left.type == "identifier":
+            if ty and left is not None and left.type == "identifier":  # `cur: Cursor = ...`
                 self.facts.var_types[scope][_text(left)] = ty
+            if right is not None or ann is None:  # a bare `x: T` annotation binds nothing
+                self._bind(scope, _targets(left))
+            if left is not None and left.type == "identifier" and right is not None and right.type == "call":
+                fn = dotted(right.child_by_field_name("function"))  # `e = Engine()`: a candidate, checked later
+                if not fn.startswith("<expr>"):
+                    self.facts.var_ctors.setdefault(scope, {})[_text(left)] = fn
+        elif t == "augmented_assignment":
+            self._bind(scope, _targets(node.child_by_field_name("left")))
+        elif t in ("for_statement", "for_in_clause"):
+            self._bind(scope, _targets(node.child_by_field_name("left")))
+        elif t == "named_expression":
+            self._bind(scope, _targets(node.child_by_field_name("name")))
+        elif t == "as_pattern":  # with ... as x, except E as e, case ... as x
+            alias = node.child_by_field_name("alias")
+            self._bind(scope, _targets(alias.named_children[0] if alias is not None and alias.named_children else alias))
+        elif t in ("global_statement", "nonlocal_statement"):
+            self._bind(scope, [_text(c) for c in node.named_children if c.type == "identifier"], times=2)
         elif t == "import_statement":
             self._import(node)
             return
@@ -108,7 +146,12 @@ class _Walker:
             self.walk(body, full, full, True)
         else:
             types = self.facts.var_types.setdefault(full, {})
+            self.facts.var_binds.setdefault(full, {})
             for p in (node.child_by_field_name("parameters") or node).named_children:
+                pn = p if p.type == "identifier" else (p.child_by_field_name("name") or next(
+                    (c for c in p.named_children if c.type == "identifier"), None))
+                if pn is not None and pn.type == "identifier":
+                    self._bind(full, [_text(pn)])
                 if p.type not in ("typed_parameter", "typed_default_parameter"):
                     continue
                 pname = p.child_by_field_name("name") or next((c for c in p.named_children if c.type == "identifier"), None)

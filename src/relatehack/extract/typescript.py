@@ -62,10 +62,33 @@ def _specifier(node: Node) -> str:
     return _text(frag[0]) if frag else ""
 
 
+def _targets(node: Node | None) -> list[str]:
+    """Names a binding target binds: `x`, `{a, b: c}`, `[a, ...rest]`. Member expressions bind no local name."""
+    if node is None:
+        return []
+    if node.type in ("identifier", "shorthand_property_identifier_pattern"):
+        return [_text(node)]
+    if node.type in ("object_pattern", "array_pattern", "rest_pattern", "assignment_pattern", "pair_pattern",
+                     "object_assignment_pattern"):
+        kids = node.named_children
+        if node.type == "pair_pattern":
+            kids = [node.child_by_field_name("value")]
+        elif node.type in ("assignment_pattern", "object_assignment_pattern"):
+            kids = [node.child_by_field_name("left")]
+        return [n for c in kids if c is not None for n in _targets(c)]
+    return []
+
+
 class _Walker:
     def __init__(self, path: str):
         self.facts = FileFacts(path=path, lang="typescript", content_hash="")
         self._seen: dict[str, int] = {}
+
+    def _bind(self, scope: str | None, names: list[str]) -> None:
+        if scope in self.facts.var_binds:
+            b = self.facts.var_binds[scope]
+            for n in names:
+                b[n] = b.get(n, 0) + 1
 
     def _unique(self, scope: str) -> str:
         n = self._seen.get(scope, 0) + 1
@@ -97,10 +120,31 @@ class _Walker:
                 ty = simple_type(_text(ann))  # `const s: Server = ...` inside a function
                 if ty:
                     self.facts.var_types[scope][_text(name)] = ty
+            self._bind(scope, _targets(name))
+            if (name is not None and name.type == "identifier" and value is not None and value.type == "new_expression"
+                    and scope in self.facts.var_binds):
+                ctor = dotted(value.child_by_field_name("constructor"))  # `const e = new Store()`
+                if ctor != "<expr>":
+                    self.facts.var_ctors.setdefault(scope, {})[_text(name)] = ctor
             if value is not None and name is not None and name.type == "identifier" and value.type in _FUNC_VALUES:
                 decl = node.parent if node.parent is not None and len(node.parent.named_children) == 1 else node
                 self._define(value, decl, _text(name), "function", scope, cls)
                 return
+        if t in ("assignment_expression", "augmented_assignment_expression"):
+            left = node.child_by_field_name("left")
+            self._bind(scope, _targets(left))
+            right = node.child_by_field_name("right")
+            if (t == "assignment_expression" and left is not None and left.type == "identifier" and right is not None
+                    and right.type == "new_expression" and scope in self.facts.var_binds):
+                ctor = dotted(right.child_by_field_name("constructor"))
+                if ctor != "<expr>":
+                    self.facts.var_ctors.setdefault(scope, {})[_text(left)] = ctor
+        elif t == "update_expression":
+            self._bind(scope, _targets(node.child_by_field_name("argument")))
+        elif t in ("for_in_statement",):
+            self._bind(scope, _targets(node.child_by_field_name("left")))
+        elif t == "catch_clause":
+            self._bind(scope, _targets(node.child_by_field_name("parameter")))
         if t == "import_statement":
             self._import(node)
             return
@@ -151,10 +195,12 @@ class _Walker:
             body = node.child_by_field_name("body")
             params = node.child_by_field_name("parameters")
             types = self.facts.var_types.setdefault(full, {})
+            self.facts.var_binds.setdefault(full, {})
             for p in params.named_children if params is not None else []:
                 if p.type not in ("required_parameter", "optional_parameter"):
                     continue
                 pat = p.child_by_field_name("pattern") or (p.named_children[0] if p.named_children else None)
+                self._bind(full, _targets(pat))
                 ann = p.child_by_field_name("type")
                 ty = simple_type(_text(ann)) if ann is not None else None
                 if pat is not None and pat.type == "identifier" and ty:

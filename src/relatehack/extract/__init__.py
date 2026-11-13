@@ -181,6 +181,8 @@ class _Resolver:
         self.by_name: dict[str, list[tuple[str, Sym]]] = {}
         self.bases: dict[tuple[str, str], list[Ref]] = {}
         self.var_types = {f.path: f.var_types for f in facts}
+        self.var_ctors = {f.path: f.var_ctors for f in facts}
+        self.var_binds = {f.path: f.var_binds for f in facts}
         for f in facts:
             for s in f.symbols:
                 self.by_name.setdefault(s.name, []).append((f.path, s))
@@ -295,11 +297,15 @@ class _Resolver:
         return self._unresolved(ref.target), "unresolved", False, 0.0
 
     def _typed(self, f: FileFacts, ref: Ref, var: str, attr: str) -> tuple[dict, str, bool, float] | None:
-        """`var.attr()` where `var` is a parameter or local with an explicit annotation, in this function or an
-        enclosing one (closures: tools nested in `build(srv: Server)` calling `srv.rows`). The annotated name
-        must itself resolve with proof (not the bare-name guess) to an in-repo class or interface that defines
-        or inherits `attr`, or to an External. Confidence 0.9, like `self.x`. Anything less returns None and
-        resolution carries on as before, so an unknown receiver still stays Unresolved."""
+        """`var.attr()` where `var`'s class is known from the nearest scope that binds it, this function first,
+        then enclosing ones (closures: tools nested in `build(srv: Server)` calling `srv.rows`):
+          - an explicit annotation (`srv: Server`, `s: Store = ...`): `via typed`;
+          - else a single binding to a constructor call (`e = Engine()`, `const e = new Store()`), where the callee
+            resolves to an in-repo class: `via ctor`. Bound twice or more, or to a factory function, says nothing.
+        The nearest binding wins: an untyped local binding hides an annotated name in an enclosing function. The
+        class name must itself resolve with proof (not the bare-name guess) to an in-repo class or interface that
+        defines or inherits `attr`, or to an External (annotations only). Confidence 0.9, like `self.x`.
+        Anything less returns None, and resolution carries on as before."""
         scope_parts = ref.from_scope.split(".")
         for i in range(len(scope_parts), 0, -1):
             prefix = ".".join(scope_parts[:i])
@@ -307,17 +313,28 @@ class _Resolver:
             if owner is not None and owner.kind == "class":
                 continue
             ty = self.var_types[f.path].get(prefix, {}).get(var)
+            binds = self.var_binds[f.path].get(prefix, {}).get(var, 0)
+            via = "typed"
             if ty is None:
-                continue
+                ctor = self.var_ctors[f.path].get(prefix, {}).get(var)
+                if ctor is not None and binds == 1:
+                    ty, via = ctor, "ctor"
+                elif binds:
+                    return None  # bound here without type information: hides any outer annotation
+                else:
+                    continue
             t, _, resolved, conf = self.resolve(f, Ref("CALLS", prefix, ty, ref.line, ref.class_scope))
             if not resolved or conf < 0.9:
                 return None
             if t["label"] == "External":
-                return self._external(t["specifier"], f"{t['name']}.{attr}"), "typed", True, 0.9
-            if t["label"] == "Symbol" and self.scopes[t["path"]][t["scope"]].kind in ("class", "interface"):
+                if via == "ctor":
+                    return None  # a library call's result type isn't known from its name
+                return self._external(t["specifier"], f"{t['name']}.{attr}"), via, True, 0.9
+            kinds = ("class", "interface") if via == "typed" else ("class",)
+            if t["label"] == "Symbol" and self.scopes[t["path"]][t["scope"]].kind in kinds:
                 found = self.member(t["path"], t["scope"], attr)
                 if found is not None:
-                    return self._symbol(*found), "typed", True, 0.9
+                    return self._symbol(*found), via, True, 0.9
             return None
         return None
 

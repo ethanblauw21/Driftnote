@@ -70,8 +70,10 @@ Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent ho
   - `x.foo()` resolves when `x` is a parameter or local with an explicit annotation (`x: Cls`), in this function
     or an enclosing one, and `Cls` resolves with proof to an in-repo class or interface that defines or
     inherits `foo` (confidence 0.9, `via: typed`), or to an External. Otherwise the receiver is unknown and
-    the call stays unresolved by design: types are not inferred from constructor calls (`e = Engine()`), as
-    `py_basic` and `ts_basic` specify.
+    the call stays unresolved by design.
+  - Constructor inference: a local bound **exactly once** in its function, to `Cls(...)` or `new Cls()` where `Cls`
+    is an in-repo class, has that class (`via: ctor`). Bound twice, bound to a factory, or hidden by a nearer
+    untyped binding (the nearest binding wins), it stays unresolved.
 - **Identity.** Every code node carries the `:Code` super-label with a unique `id`, so edge loads match both ends
   without knowing their kind.
   - A symbol's id is a hash of (repo, path, scope), so it survives an edit.

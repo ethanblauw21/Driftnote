@@ -1,5 +1,5 @@
 {
-  "_note": "Authored from Python semantics, not from parser output. Never edit to match the extractor. Calls through an explicitly annotated parameter or local resolve to the annotated class's member; a union of two real types, a missing member and an unannotated variable stay unresolved. Types are not inferred from constructor calls (constructed), matching py_basic's e.start. An annotation naming a class that isn't imported (not_imported) proves nothing, even when a class of that name exists elsewhere in the repo.",
+  "_note": "Authored from Python semantics, not from parser output. Never edit to match the extractor. Calls through an explicitly annotated parameter or local resolve to the annotated class's member; a union of two real types, a missing member and an unannotated variable stay unresolved. An annotation naming a class that isn't imported (not_imported) proves nothing, even when a class of that name exists elsewhere in the repo. Constructor inference (decided 2026-11-13): a variable bound exactly once in its function, to a call or `new` of an in-repo class, has that class. Bound twice (reassigned), bound to a factory function (from_factory), or hidden by an inner binding (shadowed): unresolved.",
   "symbols": [
     [
       "store.py::Store",
@@ -68,6 +68,34 @@
     [
       "other.py::Widget.spin",
       "method"
+    ],
+    [
+      "store.py::make_store",
+      "function"
+    ],
+    [
+      "store.py::reassigned",
+      "function"
+    ],
+    [
+      "store.py::from_factory",
+      "function"
+    ],
+    [
+      "store.py::shadowed",
+      "function"
+    ],
+    [
+      "store.py::shadowed.inner",
+      "function"
+    ],
+    [
+      "store.py::shadowed_by_name",
+      "function"
+    ],
+    [
+      "store.py::shadowed_by_name.inner",
+      "function"
     ]
   ],
   "edges": [
@@ -159,12 +187,66 @@
       "CALLS",
       "store.py::constructed",
       "e.rows",
-      "unresolved"
+      "store.py::Store.rows"
     ],
     [
       "CALLS",
       "store.py::not_imported",
       "w.spin",
+      "unresolved"
+    ],
+    [
+      "CALLS",
+      "store.py::make_store",
+      "Store",
+      "store.py::Store"
+    ],
+    [
+      "CALLS",
+      "store.py::reassigned",
+      "Store",
+      "store.py::Store"
+    ],
+    [
+      "CALLS",
+      "store.py::reassigned",
+      "Child",
+      "store.py::Child"
+    ],
+    [
+      "CALLS",
+      "store.py::reassigned",
+      "e.rows",
+      "unresolved"
+    ],
+    [
+      "CALLS",
+      "store.py::from_factory",
+      "make_store",
+      "store.py::make_store"
+    ],
+    [
+      "CALLS",
+      "store.py::from_factory",
+      "e.rows",
+      "unresolved"
+    ],
+    [
+      "CALLS",
+      "store.py::shadowed.inner",
+      "make_store",
+      "store.py::make_store"
+    ],
+    [
+      "CALLS",
+      "store.py::shadowed.inner",
+      "srv.rows",
+      "unresolved"
+    ],
+    [
+      "CALLS",
+      "store.py::shadowed_by_name.inner",
+      "srv.rows",
       "unresolved"
     ]
   ]
