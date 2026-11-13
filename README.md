@@ -12,6 +12,8 @@ shown as `stale`, never silently dropped.
 
 Working, and being dogfooded:
 - the code graph (Python, TypeScript and JavaScript, including CommonJS);
+- command lessons: lessons on the programs an agent runs (`cmd:npx`, `cmd:git push --force`), shown before a
+  Bash or PowerShell command, per project or for the whole machine;
 - lessons anchored to it, with derived freshness (`fresh | drifted | stale | orphaned`);
 - a Claude Code hook that shows lesson pointers before Read and Edit;
 - MCP servers for the code graph (read-only) and for lessons (writes).

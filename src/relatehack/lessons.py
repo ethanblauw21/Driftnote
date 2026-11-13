@@ -24,6 +24,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import commands
 from .extract import FRONTENDS
 from .hashing import content_hash, shape_hash, symbol_id
 from .store.ingest import now_ms
@@ -38,6 +39,7 @@ OUTCOME_ALIASES = {"ignored": "not_applicable"}
 COUNTED = ("helped", "wrong")  # lesson-level counters; not_applicable lives on the showing only
 STATUS_RANK = {"fresh": 0, "drifted": 1, "stale": 2, "orphaned": 3}
 MAX_TEXT = 240
+MACHINE_REPO_ID = "_machine"  # = env.MACHINE_REPO; the repo id of lessons in the machine store
 CONF_FLOOR = 0.9
 MAX_HOPS = 2
 DEDUPE_JACCARD = 0.8
@@ -71,10 +73,19 @@ def short(fqn: str | None) -> str:
 # ---- targets ------------------------------------------------------------------------------
 
 def resolve_target(cur, repo: str, ref: str) -> dict:
-    """An anchor target: a symbol fqn (path::scope), a symbol id, a unique scope or name, or a file path."""
+    """An anchor target: a symbol fqn (path::scope), a symbol id, a unique scope or name, a file path, or a
+    command (`cmd:npx`, `cmd:git push --force`)."""
     ref = ref.strip()
     if not ref:
         raise LessonError("empty anchor")
+    if ref.lower().startswith("cmd:"):
+        try:
+            name, args = commands.parse_ref(ref)
+        except ValueError as e:
+            raise LessonError(str(e)) from e
+        canon = commands.canonical(name, args)
+        return {"kind": "command", "id": canon, "fqn": canon, "name": name, "args": args, "path": None,
+                "scope": None, "hash": None, "shape": None}
     found = _rows(cur, "MATCH (s:Symbol {repo: $repo}) WHERE s.id = $ref OR s.fqn = $ref OR s.scope = $ref "
                        "OR s.name = $ref RETURN s.id AS id, s.fqn AS fqn, s.path AS path, s.scope AS scope, "
                        "s.body_hash AS hash, s.shape_hash AS shape ORDER BY fqn LIMIT 11", {"repo": repo, "ref": ref})
@@ -99,6 +110,8 @@ def _fingerprint_now(cur, repo: str, root, targets: dict) -> None:
     hash it would be born stale (found dogfooding, 2026-11-13)."""
     live = Live(cur, repo, root)
     for t in targets.values():
+        if t["kind"] == "command":
+            continue
         view = live.file(t["path"])
         if view is None:
             continue
@@ -116,10 +129,12 @@ def _fingerprint_now(cur, repo: str, root, targets: dict) -> None:
 
 
 def remember(con, repo: str, text: str, anchors: list[str], kind: str = "pitfall", polarity: str = "dont",
-             body: str = "", session: str | None = None, root=None) -> dict:
+             body: str = "", session: str | None = None, root=None, where=None) -> dict:
     """Write a lesson anchored to code, or reinforce the active lesson that already says the same thing
     about the same targets. Returns {id, action: created|reinforced, anchors}.
-    With `root` (the repo on disk), each anchor is fingerprinted from the working tree, not the index."""
+    With `root` (the repo on disk), each anchor is fingerprinted from the working tree, not the index.
+    `where` (['os:windows', 'shell:powershell', 'host:this']) narrows the lesson's command anchors to an
+    environment; it is part of the lesson's identity, so the same text on Windows and on Linux are two lessons."""
     text = " ".join(text.split())
     if not text:
         raise LessonError("lesson text is empty")
@@ -134,14 +149,22 @@ def remember(con, repo: str, text: str, anchors: list[str], kind: str = "pitfall
         raise LessonError("a lesson needs at least one anchor (a symbol fqn or a file path)")
     cur = con.cursor()
     targets = {t["id"]: t for t in (resolve_target(cur, repo, a) for a in anchors)}
+    try:
+        where = commands.parse_where(where)
+    except ValueError as e:
+        raise LessonError(str(e)) from e
+    if where and not any(t["kind"] == "command" for t in targets.values()):
+        raise LessonError("`where` narrows command anchors (cmd:...); this lesson has none")
+    keys = {tid + (f"@{where}" if t["kind"] == "command" and where else "") for tid, t in targets.items()}
     if root is not None:
         _fingerprint_now(cur, repo, root, targets)
     now = now_ms()
 
     for c in _rows(cur, "MATCH (l:Lesson {repo: $repo, state: 'active'})-[:ANCHORED]->(a:Anchor) "
-                        "WITH l, collect(a.target_id) AS tids RETURN l.id AS id, l.text AS text, tids",
+                        "WITH l, collect(a.target_id + coalesce('@' + a.where, '')) AS tids "
+                        "RETURN l.id AS id, l.text AS text, tids",
                    {"repo": repo}):
-        if set(c["tids"]) == set(targets) and _jaccard(c["text"], text) >= DEDUPE_JACCARD:
+        if set(c["tids"]) == keys and _jaccard(c["text"], text) >= DEDUPE_JACCARD:
             _rows(cur, "MATCH (l:Lesson {id: $id}) SET l.hits = coalesce(l.hits, 1) + 1, l.updated_at = $now",
                   {"id": c["id"], "now": now})
             return {"id": c["id"], "action": "reinforced", "anchors": [short(t["fqn"]) for t in targets.values()]}
@@ -151,6 +174,13 @@ def remember(con, repo: str, text: str, anchors: list[str], kind: str = "pitfall
                "state: 'active', created_at: $now, updated_at: $now, hits: 1})",
           {"id": lid, "repo": repo, "text": text, "body": body, "kind": kind, "pol": polarity, "now": now})
     for i, t in enumerate(targets.values()):
+        if t["kind"] == "command":
+            _rows(cur, "MATCH (l:Lesson {id: $lid}) MERGE (c:Command {id: $cid}) ON CREATE SET c.name = $name "
+                       "CREATE (l)-[:ANCHORED]->(:Anchor {id: $aid, repo: $repo, kind: 'command', target_id: $tid, "
+                       "fqn_at_write: $tid, command: $name, args: $args, where: $where, created_at: $now})-[:ON]->(c)",
+                  {"lid": lid, "cid": "cmd:" + t["name"], "name": t["name"], "aid": f"{lid}:{i}", "repo": repo,
+                   "tid": t["id"], "args": t["args"], "where": where, "now": now})
+            continue
         label = "Symbol" if t["kind"] == "symbol" else "File"
         _rows(cur, f"MATCH (l:Lesson {{id: $lid}}), (t:{label} {{id: $tid}}) "
                    "CREATE (l)-[:ANCHORED]->(:Anchor {id: $aid, repo: $repo, kind: $kind, target_id: $tid, "
@@ -180,17 +210,21 @@ def supersede(con, old_id: str, text: str, anchors: list[str] | None = None, kin
     old = _lesson_row(cur, old_id)
     if old["state"] != "active":
         raise LessonError(f"{old_id} is {old['state']}, not active")
+    old_cmd = _rows(cur, "MATCH (:Lesson {id: $id})-[:ANCHORED]->(a:Anchor {kind: 'command'}) "
+                         "RETURN a.target_id AS ref, a.where AS where", {"id": old_id})
+    where = old_cmd[0]["where"] if old_cmd else None
     if anchors is None:
-        anchors = [r["tid"] for r in _rows(cur, "MATCH (:Lesson {id: $id})-[:ANCHORED]->(:Anchor)-[:ON]->(t) "
+        anchors = [r["tid"] for r in _rows(cur, "MATCH (:Lesson {id: $id})-[:ANCHORED]->(:Anchor)-[:ON]->(t:Code) "
                                                 "RETURN t.id AS tid", {"id": old_id})]
         anchors = [_rows(cur, "MATCH (t:Code {id: $t}) RETURN coalesce(t.fqn, t.path) AS r", {"t": t})[0]["r"]
-                   for t in anchors]
+                   for t in anchors] + [r["ref"] for r in old_cmd]
         if not anchors:
             raise LessonError(f"{old_id} has no live anchors; pass anchors for the replacement")
     # Retire first, so dedupe can't fold the replacement back into the lesson it replaces.
     _rows(cur, "MATCH (l:Lesson {id: $id}) SET l.state = 'superseded', l.updated_at = $now",
           {"id": old_id, "now": now_ms()})
-    new = remember(con, old["repo"], text, anchors, kind or old["kind"], old["polarity"], body, session, root)
+    new = remember(con, old["repo"], text, anchors, kind or old["kind"], old["polarity"], body, session, root,
+                   where=where if any(a.lower().startswith("cmd:") for a in anchors) else None)
     _rows(cur, "MATCH (n:Lesson {id: $new}), (o:Lesson {id: $old}) MERGE (n)-[:SUPERSEDES]->(o)",
           {"new": new["id"], "old": old_id})
     return {**new, "superseded": old_id}
@@ -210,6 +244,10 @@ def _reverify(cur, lesson_id: str, root, now: int) -> list[str]:
     moved = []
     for r in rows:
         t = {k: r[k] for k in ("kind", "id", "fqn", "path", "hash", "shape")}
+        if r["kind"] == "command":
+            _rows(cur, "MATCH (a:Anchor {id: $a}) SET a.verified_at = $now", {"a": r["anchor"], "now": now})
+            moved.append(r["anchor"])
+            continue
         if root is not None:
             try:
                 _fingerprint_now(cur, repo, root, {t["id"]: t})
@@ -488,7 +526,9 @@ class Pointer:
     drift: list = field(default_factory=list)
 
     def line(self) -> str:
-        if self.hops == 0:
+        if self.dir == "command":
+            where = f"on {self.via}"
+        elif self.hops == 0:
             where = f"on {short(self.via)}"
         elif self.dir == "inside":
             where = f"inside {short(self.via)}"
@@ -554,7 +594,52 @@ def for_location(cur, repo: str, path: str, ranges: list[list[int]] | None, n: i
     return out[:n]
 
 
+COMMAND_Q = ("MATCH (l:Lesson {repo: $repo, state: 'active'})-[:ANCHORED]->(a:Anchor {kind: 'command'}) "
+             "WHERE a.command IN $names RETURN l.id AS id, l.kind AS kind, l.text AS text, a.command AS command, "
+             "a.args AS args, a.where AS where, a.target_id AS ref ORDER BY l.created_at")
+
+
+def for_command(cur, repo: str, invs: list, ctx: dict, n: int = 5) -> list[Pointer]:
+    """Lessons anchored to the programs a command line runs. A lesson shows when one invocation runs its
+    program with its arguments (in order) in an environment its `where` allows; `ctx` is {os, host}, and each
+    invocation brings its own shell."""
+    if not invs:
+        return []
+    out: dict[str, Pointer] = {}
+    for r in _rows(cur, COMMAND_Q, {"repo": repo, "names": sorted({i.name for i in invs})}):
+        if r["id"] in out:
+            continue
+        for inv in invs:
+            if inv.name == r["command"] and commands.args_match(r["args"] or [], inv.args) \
+                    and commands.where_matches(r["where"], {**ctx, "shell": inv.shell}):
+                via = r["ref"][4:] + (f" ({r['where'].replace(',', ', ')})" if r["where"] else "")
+                out[r["id"]] = Pointer(id=r["id"], kind=r["kind"], text=r["text"], status="fresh", via=via, hops=0,
+                                       dir="command", score=1.0 + 0.1 * len(r["args"] or []) + (0.1 if r["where"] else 0))
+                break
+    return sorted(out.values(), key=lambda p: (-p.score, p.id))[:n]
+
+
 # ---- reading ------------------------------------------------------------------------------
+
+def promote(con, machine_con, lesson_id: str) -> dict:
+    """Share a project's command lesson with every project on this machine: write it to the machine store and
+    mark the project's copy `promoted`. Only the user runs this (the CLI), never an agent: sharing beyond the
+    project needs the user's approval. Only command-only lessons can move; code anchors mean nothing elsewhere."""
+    cur = con.cursor()
+    row = _lesson_row(cur, lesson_id)
+    if row["state"] != "active":
+        raise LessonError(f"{lesson_id} is {row['state']}, not active")
+    anchors = _rows(cur, "MATCH (:Lesson {id: $id})-[:ANCHORED]->(a:Anchor) RETURN a.kind AS kind, "
+                         "a.target_id AS ref, a.where AS where", {"id": lesson_id})
+    if not anchors or any(a["kind"] != "command" for a in anchors):
+        raise LessonError(f"{lesson_id} has code anchors; only command-only lessons (cmd:...) can be promoted")
+    new = remember(machine_con, MACHINE_REPO_ID, row["text"], [a["ref"] for a in anchors], row["kind"],
+                   row["polarity"], row["body"] or "", where=anchors[0]["where"])
+    _rows(cur, "MATCH (l:Lesson {id: $id}) SET l.state = 'promoted', l.promoted_to = $to, l.updated_at = $now",
+          {"id": lesson_id, "to": new["id"], "now": now_ms()})
+    return {"id": lesson_id, "machine_id": new["id"], "action": new["action"]}
+
+
 
 def lesson(cur, lesson_id: str, live: Live | None = None) -> dict:
     row = _lesson_row(cur, lesson_id)
@@ -576,11 +661,20 @@ def list_lessons(cur, repo: str, state: str | None = "active") -> list[dict]:
 def export(cur, repo: str) -> list[dict]:
     """Active lessons as plain records whose anchors are fqns or file paths, so they can be re-imported into
     another store (another machine, a fresh index) and re-resolved there."""
-    return [{"text": r["text"], "body": r["body"] or "", "kind": r["kind"], "polarity": r["polarity"],
-             "anchors": sorted(r["anchors"])}  # sorted: collect() order isn't stable, and re-exports churned
-            for r in _rows(cur, "MATCH (l:Lesson {repo: $repo, state: 'active'})-[:ANCHORED]->(a:Anchor) "
-                                "RETURN l.text AS text, l.body AS body, l.kind AS kind, l.polarity AS polarity, "
-                                "l.created_at AS c, collect(a.fqn_at_write) AS anchors ORDER BY c", {"repo": repo})]
+    out = []
+    for r in _rows(cur, "MATCH (l:Lesson {repo: $repo, state: 'active'})-[:ANCHORED]->(a:Anchor) "
+                        "RETURN l.text AS text, l.body AS body, l.kind AS kind, l.polarity AS polarity, "
+                        "l.created_at AS c, collect(a.fqn_at_write) AS anchors, collect(a.where) AS wheres "
+                        "ORDER BY c", {"repo": repo}):
+        where = next((w for w in r["wheres"] if w), None)
+        if where and "host:" in where:
+            continue  # a machine's name is not portable, and exports get shared: host-scoped lessons stay put
+        rec = {"text": r["text"], "body": r["body"] or "", "kind": r["kind"], "polarity": r["polarity"],
+               "anchors": sorted(r["anchors"])}  # sorted: collect() order isn't stable, and re-exports churned
+        if where:
+            rec["where"] = where
+        out.append(rec)
+    return out
 
 
 def import_(con, repo: str, records: list[dict], dry_run: bool = False, root=None) -> dict:
@@ -599,7 +693,8 @@ def import_(con, repo: str, records: list[dict], dry_run: bool = False, root=Non
                 done.append("ok")
             else:
                 done.append(remember(con, repo, rec["text"], rec["anchors"], rec.get("kind", "pitfall"),
-                                     rec.get("polarity", "dont"), rec.get("body", ""), root=root)["action"])
+                                     rec.get("polarity", "dont"), rec.get("body", ""), root=root,
+                                     where=rec.get("where"))["action"])
         except (LessonError, KeyError, TypeError) as e:
             skipped.append({"line": n, "text": rec.get("text") if isinstance(rec, dict) else None, "error": str(e)})
     if dry_run:

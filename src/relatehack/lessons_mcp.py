@@ -4,6 +4,10 @@ whether a lesson helped, and replace or re-anchor lessons.
 
 The store is opened per call (Relate locks per process; see env.py). Config: RELATEHACK_STORE,
 RELATEHACK_REPO (default: the root folder's name) and RELATEHACK_ROOT (default: cwd), or the same flags.
+Agents write lessons to the project store only. The machine store (RELATEHACK_USER_STORE, default
+~/.relatehack/user.rl) holds command lessons shared by every project on the machine; a lesson gets there only
+when the user runs `relatehack promote <id>`, because sharing beyond the project needs the user's approval.
+Lookups, feedback and supersede reach both stores; lesson ids are unique across them.
 """
 
 import argparse
@@ -26,33 +30,75 @@ class Ctx:
         self.store, self.root = store, root.resolve()
         self.repo = repo or self.root.name
 
-    def run(self, fn, write: bool = False):
+        self.machine = env.user_store_path()
+
+    def run(self, fn, write: bool = False, store: str | None = None):
+        path = store or self.store
         try:
-            with env.store(self.store, write=write) as con:
+            if store and write:
+                env.ensure_store(path)
+            with env.store(path, write=write) as con:
                 return fn(con)
         except L.LessonError as e:
             raise ToolError(str(e)) from e
         except env.StoreBusy as e:
             raise ToolError(str(e)) from e
 
+    def machine_ready(self) -> bool:
+        return bool(self.machine) and Path(self.machine).exists() and self.machine != self.store
+
+    def run_lesson(self, lesson_id: str, fn, write: bool = False):
+        """fn(con, repo) on whichever store holds the lesson: the project's, then the machine's."""
+        try:
+            with env.store(self.store, write=False) as con:
+                here = bool(L._rows(con.cursor(), "MATCH (l:Lesson {id: $id}) RETURN l.id AS id", {"id": lesson_id}))
+        except env.StoreBusy as e:
+            raise ToolError(str(e)) from e
+        if here or not self.machine_ready():
+            return self.run(lambda con: fn(con, self.repo), write=write)
+        return self.run(lambda con: fn(con, env.MACHINE_REPO), write=write, store=self.machine)
+
 
 def build(ctx: Ctx) -> FastMCP:
     mcp = FastMCP("relatehack-lessons")
 
     @mcp.tool(annotations=WRITE, description=(
-        "Record a lesson about this code so future agents don't repeat a mistake. text: one line, the pointer "
-        "an agent will see (<=240 chars). anchors: the symbols it is about, as fqn path::scope (or a unique "
-        "name), or a file path. kind: pitfall|convention|fix|fact. polarity: do|dont. body: optional detail. "
-        "Reinforces an existing lesson instead of duplicating it."))
+        "Record a lesson so future agents don't repeat a mistake. text: one line, the pointer an agent will see "
+        "(<=240 chars). anchors: the symbols it is about, as fqn path::scope (or a unique name), a file path, or "
+        "a command the lesson is about running: cmd:npx, cmd:git push --force (program, then arguments that must "
+        "all appear in order). where (command lessons only): narrow it to an environment, any of os:windows|"
+        "linux|macos, shell:bash|powershell, host:this. Lessons go to this project; if a command lesson holds "
+        "for every project on this machine, tell the user they can share it with `relatehack promote <id>`. "
+        "kind: pitfall|convention|fix|fact. polarity: do|dont. body: optional detail. Reinforces an existing "
+        "lesson instead of duplicating it."))
     def remember(text: str, anchors: list[str], kind: str = "pitfall", polarity: str = "dont", body: str = "",
-                 session: str | None = None) -> dict:
-        return ctx.run(lambda con: L.remember(con, ctx.repo, text, anchors, kind, polarity, body, session,
-                                              root=ctx.root), write=True)
+                 session: str | None = None, where: list[str] | None = None) -> dict:
+        res = ctx.run(lambda con: L.remember(con, ctx.repo, text, anchors, kind, polarity, body, session,
+                                             root=ctx.root, where=where), write=True)
+        return {**res, "store": "project"}
 
     @mcp.tool(annotations=READ, description=(
         "Lessons relevant to a file and line range: on the code itself, on its callers and callees up to 2 "
-        "hops, with status fresh|drifted|stale|orphaned. Omit lines for lessons anchored in the file only."))
-    def lessons_for(path: str, start_line: int | None = None, end_line: int | None = None, n: int = 10) -> dict:
+        "hops, with status fresh|drifted|stale|orphaned. Omit lines for lessons anchored in the file only. "
+        "Or pass command (a shell command line) and shell (bash|powershell) instead of path for the lessons on "
+        "the programs it runs, from this project and from the machine store."))
+    def lessons_for(path: str | None = None, start_line: int | None = None, end_line: int | None = None,
+                    n: int = 10, command: str | None = None, shell: str = "bash") -> dict:
+        if command is not None:
+            from . import commands as C
+            if shell not in C.SHELLS:
+                raise ToolError(f"shell must be one of {C.SHELLS}")
+            invs, here = C.invocations(command, shell), C.here()
+
+            def cq(repo):
+                return lambda con: [{"id": p.id, "kind": p.kind, "via": p.via, "text": p.text, "line": p.line()}
+                                    for p in L.for_command(con.cursor(), repo, invs, here, n=n)]
+            out = [{**r, "store": "project"} for r in ctx.run(cq(ctx.repo))]
+            if ctx.machine_ready():
+                out += [{**r, "store": "machine"} for r in ctx.run(cq(env.MACHINE_REPO), store=ctx.machine)]
+            return {"programs": sorted({i.name for i in invs}), "lessons": out[:n]}
+        if not path:
+            raise ToolError("pass path (a file) or command (a shell command line)")
         ranges = None if start_line is None else [[start_line, end_line or start_line]]
         rel = Path(path)
         if rel.is_absolute():
@@ -71,10 +117,18 @@ def build(ctx: Ctx) -> FastMCP:
     @mcp.tool(annotations=READ, description="One lesson in full: text, body, anchors with status, drift, "
               "and what it supersedes or was superseded by.")
     def lesson(id: str) -> dict:
-        return ctx.run(lambda con: L.lesson(con.cursor(), id, L.Live(con.cursor(), ctx.repo, ctx.root)))
+        return ctx.run_lesson(id, lambda con, repo: L.lesson(con.cursor(), id, L.Live(con.cursor(), repo, ctx.root)))
 
-    @mcp.tool(annotations=READ, description="All lessons in the repo with state (default active) and anchors.")
-    def list_lessons(state: str | None = "active") -> dict:
+    @mcp.tool(annotations=READ, description="All lessons with state (default active) and anchors. scope: project "
+              "(this repo, default) or machine (command lessons shared by every project on this machine).")
+    def list_lessons(state: str | None = "active", scope: str = "project") -> dict:
+        if scope == "machine":
+            if not ctx.machine_ready():
+                return {"lessons": []}
+            return {"lessons": ctx.run(lambda con: L.list_lessons(con.cursor(), env.MACHINE_REPO, state),
+                                       store=ctx.machine)}
+        if scope != "project":
+            raise ToolError("scope must be project or machine")
         return {"lessons": ctx.run(lambda con: L.list_lessons(con.cursor(), ctx.repo, state))}
 
     @mcp.tool(annotations=WRITE, description=(
@@ -83,14 +137,15 @@ def build(ctx: Ctx) -> FastMCP:
         "against it). wrong: it's false, and retires it; use supersede if you know the correct version. "
         "path: the file you were changing."))
     def feedback(id: str, outcome: str, note: str = "", path: str | None = None, session: str | None = None) -> dict:
-        return ctx.run(lambda con: L.feedback(con, id, outcome, session, note, path, root=ctx.root), write=True)
+        return ctx.run_lesson(id, lambda con, repo: L.feedback(con, id, outcome, session, note, path, root=ctx.root),
+                              write=True)
 
     @mcp.tool(annotations=WRITE, description=(
         "Replace a lesson with a corrected one. anchors default to the old lesson's current targets."))
     def supersede(id: str, text: str, anchors: list[str] | None = None, kind: str | None = None, body: str = "",
                   session: str | None = None) -> dict:
-        return ctx.run(lambda con: L.supersede(con, id, text, anchors, kind, body, session, root=ctx.root),
-                       write=True)
+        return ctx.run_lesson(id, lambda con, repo: L.supersede(con, id, text, anchors, kind, body, session,
+                                                                root=ctx.root), write=True)
 
     @mcp.tool(annotations=READ, description=(
         "Orphaned lessons whose code was moved or renamed, with the symbol each should move to."))

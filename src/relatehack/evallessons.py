@@ -121,6 +121,8 @@ def _bucket(rows: list[dict]) -> dict:
 
 
 def _hop_group(r: dict) -> str:
+    if r["dir"] == "command":
+        return "command"
     h = r["hops"]
     return "here (0)" if h == 0 else f"{r['dir']} ({h})"
 
@@ -133,8 +135,9 @@ def run(calls: list[dict], reports: list[dict], window_s: float = WINDOW_S) -> d
     groups: dict[str, list[dict]] = defaultdict(list)
     for r in shown:
         groups[_hop_group(r)].append(r)
-    graph = [r for r in shown if r["hops"] and r["hops"] > 0]
-    base = [r for r in shown if r["hops"] == 0]
+    code = [r for r in shown if r["dir"] != "command"]
+    graph = [r for r in code if r["hops"] and r["hops"] > 0]
+    base = [r for r in code if r["hops"] == 0]
     distinct_helped_graph_only = sorted({r["lesson"] for r in graph if r["outcome"] == "helped"}
                                         - {r["lesson"] for r in base if r["outcome"] == "helped"})
     return {
@@ -151,6 +154,7 @@ def run(calls: list[dict], reports: list[dict], window_s: float = WINDOW_S) -> d
                       for k in sorted({r["status"] for r in shown if r["status"]})},
         "by_tool": {k: _bucket([r for r in shown if r["tool"] == k]) for k in sorted({r["tool"] or "?" for r in shown})},
         "baseline_0hop": _bucket(base),
+        "commands": _bucket([r for r in shown if r["dir"] == "command"]),
         "graph_added": {**_bucket(graph), "lessons_helped_only_via_graph": distinct_helped_graph_only},
         "unmatched_reports": [{k: r[k] for k in ("lesson", "outcome", "path")} for r in orphans],
     }
@@ -173,7 +177,8 @@ def render(res: dict) -> str:
            "|---|---|---|---|---|---|---|",
            "| all pointers " + _fmt(res["pointers"]),
            "| 0-hop baseline " + _fmt(res["baseline_0hop"]),
-           "| added by graph walk " + _fmt(res["graph_added"])]
+           "| added by graph walk " + _fmt(res["graph_added"]),
+           "| command lessons " + _fmt(res["commands"])]
     out += ["", "| hops | shown | helped | not applicable | wrong | unreported | helped rate |", "|---|---|---|---|---|---|---|"]
     out += [f"| {k} " + _fmt(v) for k, v in res["by_hops"].items()]
     out += ["", "| status | shown | helped | not applicable | wrong | unreported | helped rate |", "|---|---|---|---|---|---|---|"]

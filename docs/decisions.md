@@ -344,6 +344,24 @@
 - Known gaps (judged): `this.x()` inside `obj.k = function` methods has no class, so it stays unresolved. A
   `require()` inside a function isn't an import. Locals in module-level callbacks get no constructor inference.
 
+### 2026-11-13 (command anchors)
+- Lessons can anchor to commands (`cmd:npx`, `cmd:git push --force`), narrowed by `where` (os, shell, host). The
+  hook now also runs on `Bash|PowerShell`. The PowerShell tool's name and its `command` field come from Claude Code's
+  docs and issue tracker, not from a Windows test yet (judged; to verify when dogfooding).
+- Judged: indexing `.ps1` files was the wrong tool for the work-PC problem. The lessons that matter there are about
+  running programs (execution policy, `.cmd` shims, Git Bash paths), and they apply when a command runs, not
+  when a script is edited.
+- **Sharing needs the user.** The first version let `remember` put command-only lessons straight into the
+  machine store. That reverses the standing rule that lessons leave a project only with the user's approval, so
+  agents now write to the project store, and `relatehack promote` (CLI only, no MCP tool) is the one way to the
+  machine store. A test asserts that the MCP `remember` schema has no route there.
+- The parser keeps backslashes literal even for bash (judged). Bash would eat them, but agents on Windows write
+  `.\scripts\x.ps1` and `C:\Tools\npx.cmd` in Bash commands, and the program name is what matters here.
+- Tests: 22 new ones (15 parser cases; matching by program, args and where; identity; promote; re-index survival;
+  export and import; the hook across both stores, including as a Claude Code subprocess with no project store).
+  137 pass. Tests run with `RELATEHACK_USER_STORE=off`, and so does the Inspector script, so neither touches a real
+  machine store.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Field types (`self.x = Cls()` in `__init__`, TS field annotations), and members of external bases, as Externals.

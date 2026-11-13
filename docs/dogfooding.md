@@ -18,7 +18,8 @@ The command does three things:
    Dedupe makes a second import harmless.
 3. **Merges into `.claude/settings.local.json`**, Claude Code's per-machine, uncommitted settings file:
    - the `RELATEHACK_*` env vars, with this machine's absolute paths;
-   - a `PreToolUse` hook on `Read|Edit|MultiEdit|Write` that shows lesson pointers before the tool runs;
+   - a `PreToolUse` hook on `Read|Edit|MultiEdit|Write|Bash|PowerShell` that shows lesson pointers before the
+     tool runs (code lessons for file tools, command lessons for shell commands);
    - a `Stop` hook that re-indexes at the end of each turn, so code written that turn can be anchored and drift
      shows up.
 
@@ -70,6 +71,45 @@ relatehack feedback L-xxxxxxxx not_applicable --path src/app.py --store ...
 relatehack reanchor --store ...                                       # renamed or moved code
 relatehack export-lessons --store ... --out lessons/seed.jsonl         # share lessons via the repo
 ```
+
+## Command lessons
+
+Some lessons aren't about code but about running things: "from Git Bash, call `npx.cmd`", "execution policy blocks
+unsigned scripts, so use `-ExecutionPolicy Bypass -File`", "never `git push --force` to main". These anchor to a
+command instead of a symbol:
+
+```
+remember(text="...", anchors=["cmd:powershell", "cmd:pwsh"], where=["os:windows"])       # MCP
+relatehack remember "..." -a "cmd:git push --force" --store .relatehack/graph.rl         # CLI
+```
+
+- **What matches.** The hook reads the command before the Bash or PowerShell tool runs it. It finds every program
+  the command runs, including inside `&&` chains, pipes, `$(...)`, `bash -c`, `powershell -Command/-File` and
+  `cmd /c`. A lesson on `cmd:git push --force` shows when `git` runs with `push` and later `--force`. A lesson on
+  `cmd:git` shows for any git command. Program names are lower-case, with paths and `.exe/.cmd/.bat` dropped, so
+  `C:\Tools\NPX.CMD` is `npx`.
+- **where** narrows a lesson to `os:windows|linux|macos`, `shell:bash|powershell` or `host:this` (this
+  machine's name). It is part of the lesson's identity, so the same text for Windows and for Linux are two lessons.
+- **Project or machine.** Agents write command lessons to the project store. When one holds everywhere on this
+  machine, share it with every project:
+
+  ```
+  relatehack promote L-1234abcd --store .relatehack/graph.rl
+  ```
+
+  This copies it to the machine store (`~/.relatehack/user.rl`, or `RELATEHACK_USER_STORE`; `off` disables it)
+  and marks the project's copy `promoted`. Only you can do this. There is no MCP tool for it, because sharing
+  beyond a project should need your say-so. The hook reads both stores. A Claude Code session in a folder without
+  relatehack set up still sees machine lessons, as long as the hook is configured there.
+- **Check what would show:** `relatehack lessons --command "pwsh -File x.ps1" --shell bash --store ...`
+  (`--machine` for the machine store alone).
+- `export-lessons` leaves out `host:`-scoped lessons, because a machine name isn't portable and exports get
+  shared.
+- Command lessons have no code to go stale, so they always show `fresh`. `wrong` retires one, and `supersede`
+  corrects one.
+- The hook now runs before every shell command, which costs one Python start-up per command. Measured on Linux,
+  as a subprocess with a machine store: 123-165 ms, with or without a match. Windows not measured yet; expect
+  more.
 
 ## Bringing in lessons you already have
 

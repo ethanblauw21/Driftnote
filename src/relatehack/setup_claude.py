@@ -2,7 +2,7 @@
 
 It indexes the repo (no embeddings) into .relatehack/graph.rl and merges into .claude/settings.local.json:
   env    RELATEHACK_STORE / _REPO / _ROOT / _HOOK_LOG, with this machine's absolute paths
-  hooks  PreToolUse on Read|Edit|MultiEdit|Write -> `relatehack-hook claude-code` (lesson pointers)
+  hooks  PreToolUse on Read|Edit|MultiEdit|Write|Bash|PowerShell -> `relatehack-hook claude-code` (lesson pointers)
          Stop -> `relatehack-hook reindex` (new code becomes anchorable, drift becomes visible)
 Both are added to the repo's .git/info/exclude (git's local, uncommitted ignore list), so they can't be
 committed by accident in a repo whose .gitignore doesn't cover them.
@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path, PureWindowsPath
 
-MATCHER = "Read|Edit|MultiEdit|Write"
+MATCHER = "Read|Edit|MultiEdit|Write|Bash|PowerShell"
 # Per-machine files that must never be committed to the repo being set up. They go in .git/info/exclude,
 # git's local ignore list, so the repo's own .gitignore is left untouched.
 LOCAL_ONLY = (".relatehack/", ".claude/settings.local.json")

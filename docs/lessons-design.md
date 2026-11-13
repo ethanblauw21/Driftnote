@@ -266,9 +266,28 @@ Open question: should lesson text be embedded? jina-v2-base-code is a code model
 without vectors on lessons. Anchors carry most of the retrieval weight here, and adding a second embedding model
 breaks the one-model rule in the store.
 
+## Command anchors (built, 2026-11-13)
+
+A lesson can anchor to a program an agent runs, not only to code: `(:Lesson)-[:ANCHORED]->(:Anchor {kind:
+'command', command, args, where})-[:ON]->(:Command {id: 'cmd:<program>'})`. The anchor is reified as for code, and
+`:Command` is not `:Code`, so re-indexing never cuts it.
+
+- **Retrieval is a match, not a walk.** The hook parses the Bash or PowerShell command into invocations (program,
+  arguments, shell), nested shells included. It queries anchors whose `command` is one of the programs, then
+  keeps those whose `args` are an in-order subsequence of the invocation's and whose `where` matches the
+  environment (os, host, and the shell of that invocation).
+- **where is identity.** It belongs to the dedupe key, so "use `npx.cmd`" for Windows and the same text with no
+  where are two lessons.
+- **Freshness.** Commands have no body hash, so a command lesson is `fresh` until it is retired or superseded.
+  Version identity, so a lesson can say "until git 2.45", is the version ladder below.
+- **Two stores.** The project store, and a per-user machine store with repo id `_machine`. This is the first, narrow
+  piece of the commons below: command lessons only, one machine, and written only by the user's `promote`
+  (agents write to the project store; there is no agent tool for promoting). The hook makes two short read-only
+  queries, because Relate can't join two `.rl` files.
+
 ## Shared lessons across projects (planned, after phase 2's non-code anchors)
 
-Status: design only. Nothing here is built.
+Status: design only, apart from the machine store for command lessons above.
 
 ### Why, and what can be shared
 

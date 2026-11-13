@@ -58,7 +58,9 @@ def test_claude_code_payload_mapping():
     assert m({"tool_name": "MultiEdit", "tool_input": {"file_path": "/x.py", "edits": [{"old_string": "a"},
              {"old_string": "b"}]}})["old_strings"] == ["a", "b"]
     assert m({"tool_name": "Write", "tool_input": {"file_path": "/x.py"}})["ranges"] is None
-    assert m({"tool_name": "Bash", "tool_input": {"command": "ls"}}) is None
+    assert m({"tool_name": "Bash", "tool_input": {"command": "ls"}})["shell"] == "bash"
+    assert m({"tool_name": "PowerShell", "tool_input": {"command": "Get-Item ."}})["shell"] == "powershell"
+    assert m({"tool_name": "Bash", "tool_input": {"command": "  "}}) is None
 
 
 def test_claude_code_edit_injects_callee_lesson(repo):
@@ -157,7 +159,7 @@ def test_setup_claude_is_idempotent_and_keeps_existing_settings(tmp_path):
     assert first["settings_changed"] and first["indexed"]["invariants"] == "ok"
     s = json.loads((root / ".claude" / "settings.local.json").read_text())
     assert s["permissions"] == {"allow": ["Bash(ls)"]}
-    assert [g["matcher"] for g in s["hooks"]["PreToolUse"]] == ["Bash", "Read|Edit|MultiEdit|Write"]
+    assert [g["matcher"] for g in s["hooks"]["PreToolUse"]] == ["Bash", "Read|Edit|MultiEdit|Write|Bash|PowerShell"]
     assert s["env"]["RELATEHACK_REPO"] == "fx" and s["env"]["RELATEHACK_STORE"].endswith("graph.rl")
     assert "reindex" in s["hooks"]["Stop"][0]["hooks"][0]["command"]
     assert setup(root)["settings_changed"] is False
