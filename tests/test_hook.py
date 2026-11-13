@@ -219,3 +219,34 @@ def test_reads_show_only_lessons_on_the_code_read_but_edits_walk(repo):
     assert lid in _run(["claude-code"], read, wider).stdout
     log = [json.loads(x) for x in (tmp / "hook.jsonl").read_text().splitlines()]
     assert [r["max_hops"] for r in log] == [0, 2, 1]
+
+
+def test_log_records_busy_error_and_missing_needle(tmp_path, monkeypatch):
+    """Silence must be explainable: hook.jsonl says why nothing was shown."""
+    import json as _json
+    from relatehack import env, hook
+    log = tmp_path / "hook.jsonl"
+    f = tmp_path / "m.py"
+    f.write_text("def f():\n    return 1\n", encoding="utf-8")
+    cfg = hook.Config(store=str(tmp_path / "none.rl"), repo="r", root=tmp_path, log=str(log))
+    rec = lambda: _json.loads(log.read_text().splitlines()[-1])  # noqa: E731
+
+    def busy(*a, **k):
+        raise env.StoreBusy("held")
+    monkeypatch.setattr(env, "store", busy)
+    assert hook.pointers_for({"tool": "Edit", "path": str(f), "old_strings": ["not in file"]}, cfg) == []
+    r = rec()
+    assert r["outcome"] == "busy" and r["needle_missing"] is True
+
+    class Boom:
+        def __enter__(self):
+            raise RuntimeError("parse exploded")
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(env, "store", lambda *a, **k: Boom())
+    assert hook.pointers_for({"tool": "Edit", "path": str(f), "old_strings": ["return 1"]}, cfg) == []
+    r = rec()
+    assert r["outcome"] == "error" and "parse exploded" in r["error"] and "needle_missing" not in r
+
+    assert hook.pointers_for({"tool": "Edit", "path": "/elsewhere/x.py", "old_strings": ["x"]}, cfg) == []
+    assert rec()["outcome"] == "outside_root"
