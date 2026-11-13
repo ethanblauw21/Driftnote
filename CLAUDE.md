@@ -59,7 +59,8 @@ Pipeline: `extract` → `store.ingest` → `store.invariants` → `embed` → (`
 Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent hook) and `lessons_mcp` (write tools).
 `cli.py` wires them together. The design is in `docs/lessons-design.md`.
 
-- **Extract** (`src/relatehack/extract/`). The per-language front-ends (`python.py`, `typescript.py`) emit only
+- **Extract** (`src/relatehack/extract/`). The per-language front-ends (`python.py`, `typescript.py`, which also
+  handles JavaScript with the tree-sitter-javascript grammar) emit only
   per-file facts: symbols, import bindings and raw references (`model.py`). All cross-file work happens in
   `__init__.py`. `_Modules` maps import specifiers to files, `_Resolver` turns refs into edges, and
   `extract_repo` builds node and edge rows.
@@ -74,6 +75,12 @@ Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent ho
   - Constructor inference: a local bound **exactly once** in its function, to `Cls(...)` or `new Cls()` where `Cls`
     is an in-repo class, has that class (`via: ctor`). Bound twice, bound to a factory, or hidden by a nearer
     untyped binding (the nearest binding wins), it stays unresolved.
+- **JavaScript.** Top-level `require()` is an import binding, never a call: `x = require(m)` binds `module.exports`
+  (its single value when the module assigns `module.exports = X`), `{a, b: c} = require(m)` binds exports.
+  `module.exports = {run: helper}` aliases run to helper. `exports.k = function`, `obj.k = function` and
+  `Foo.prototype.k = function` define functions (the last is a method of Foo when Foo is in the file). JSDoc
+  `@param {Cls} name` counts as an explicit annotation. Declarations inside an anonymous module-level callback
+  (a test's `describe`) are not module variables; the callback isn't a symbol, so its calls belong to the file.
 - **Module-level variables** (`NAME = ...`, `const NAME = ...` whose value isn't a function; dunders excluded) are
   Symbols with `kind: variable`. A function reading one has a `READS` edge to it. Reads are kept only when they
   reach a repo variable, of its own module or imported, and aren't hidden by a local or parameter of the same name.

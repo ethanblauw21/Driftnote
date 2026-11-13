@@ -1,6 +1,6 @@
 # Dogfooding: lessons in your own Claude Code sessions
 
-How to run relatehack's lesson hook on this repo (or any Python/TypeScript repo) while you work with Claude Code.
+How to run relatehack's lesson hook on this repo (or any Python, TypeScript or JavaScript repo) while you work with Claude Code.
 
 ## One-time setup (per machine, per repo)
 
@@ -131,7 +131,8 @@ if agents send feedback when a lesson is shown.
 
 ## Known limits (2026-11-12)
 
-- Only `.py` and `.ts`/`.tsx` files are indexed. A lesson can't anchor to a JSON, YAML or Markdown file yet; that
+- Only `.py`, `.ts`/`.tsx`/`.mts`/`.cts` and `.js`/`.jsx`/`.mjs`/`.cjs` files are indexed (not `*.min.js`,
+  `*.bundle.js`, or `.js` files over 500 KB, which are almost always built or vendored). A lesson can't anchor to a JSON, YAML or Markdown file yet; that
   comes with non-code anchors (phase 2).
 - Drift (a callee changed since the lesson was written) is only as current as the last index run. The `Stop` hook
   keeps it at most one turn behind.

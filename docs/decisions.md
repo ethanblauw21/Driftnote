@@ -327,6 +327,23 @@
 - The same test run also showed the dogfood session was on pre-#11 code: 98 tests, and no `read by` pointers on a
   `FILE_Q` edit. PR #11 hadn't been merged.
 
+### 2026-11-13 (JavaScript, extractor v7)
+- `.js .jsx .mjs .cjs` go through the TypeScript walker with the tree-sitter-javascript 0.25.0 grammar. JS node
+  types match TS except `class_heritage` (a bare expression, not an `extends_clause`), plain parameters
+  (no `required_parameter` wrapper) and `field_definition`. Two new fixtures, `js_esm` and `js_cjs`, were authored
+  from ESM, Node-resolution and CommonJS semantics before any code. All passed. 10 of 11 mutations failed them;
+  the 11th exposed dead code (a `require` call skip that top-level requires never reach), which was removed.
+- Judged: JSDoc `@param {Cls}` counts as an explicit type, like a TS annotation (`via: typed`). In JS projects it
+  is the only declared type there is.
+- Express on its first pass (measured) had 1,438 "variables" and 158 functions. Locals in anonymous test
+  callbacks counted as module variables, and the API (`app.use = function`, `res.send = function send`) wasn't a
+  symbol at all, so lessons couldn't anchor to it. After the fix (measured, 0.34 s, 142 files, no parse errors):
+  299 symbols (206 functions, 89 variables, 4 methods), 88 of them in `lib/`. CALLS: 487 to repo symbols, 2,099
+  external, 8,671 unresolved, mostly test chains like `request(app).get().expect()` and untyped receivers. chalk
+  (ESM, measured): 74 symbols, CALLS 135 repo / 304 external / 256 unresolved, 0.04 s.
+- Known gaps (judged): `this.x()` inside `obj.k = function` methods has no class, so it stays unresolved. A
+  `require()` inside a function isn't an import. Locals in module-level callbacks get no constructor inference.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Field types (`self.x = Cls()` in `__init__`, TS field annotations), and members of external bases, as Externals.

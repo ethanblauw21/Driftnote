@@ -22,7 +22,7 @@ def _as_rows(ex):
     return symbols, edges
 
 
-@pytest.mark.parametrize("fixture", ["py_basic", "ts_basic", "py_edges", "ts_edges", "py_typed", "ts_typed", "py_vars", "ts_vars"])
+@pytest.mark.parametrize("fixture", ["py_basic", "ts_basic", "py_edges", "ts_edges", "py_typed", "ts_typed", "py_vars", "ts_vars", "js_esm", "js_cjs"])
 def test_conformance(fixture):
     root = HERE / fixture
     want = json.loads((root / "expected.json").read_text(encoding="utf-8"))
