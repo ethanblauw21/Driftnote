@@ -417,7 +417,7 @@ SEEDS_Q = ("MATCH (:File {repo: $repo, path: $path})-[:DEFINES]->(s:Symbol) "
            "RETURN s.id AS id, s.start_line AS start, s.end_line AS end")
 
 
-def _split_seeds(cands: list[dict]) -> tuple[list[str], list[str]]:
+def _innermost_seeds(cands: list[dict]) -> tuple[list[str], list[str]]:
     """-> (innermost, enclosing). A symbol that strictly contains another touched symbol is *enclosing*: the
     class around an edited method. Only innermost symbols get the call-graph walk; walking from the class
     would pull in everything that constructs it (the fixture's make(), which builds Engine)."""
@@ -435,6 +435,7 @@ ENCLOSING_SCORE = 0.5
 
 # One-way walks only: callers of callers and callees of callees. Undirected walks mostly reach siblings that
 # share a callee (measured on click: 483 vs 101 symbols); see docs/decisions.md.
+# An edited method also reaches the method it overrides: same name, owned by a direct base of its class (1 hop).
 NEIGHBOURS_Q = """
 UNWIND $seeds AS sid
 MATCH (s:Symbol {id: sid})
@@ -446,6 +447,9 @@ CALL {
   UNION
   WITH s MATCH p = (s)<-[:CALLS*1..2]-(t:Symbol)
   WHERE all(e IN relationships(p) WHERE e.confidence >= $floor) RETURN t, length(p) AS hops, 'caller' AS dir
+  UNION
+  WITH s MATCH (s)<-[:OWNS]-(:Symbol)-[e:EXTENDS]->(:Symbol)-[:OWNS]->(t:Symbol)
+  WHERE e.confidence >= $floor AND t.name = s.name RETURN t, 1 AS hops, 'overrides' AS dir
 }
 WITH t, hops, dir WHERE hops <= $max_hops
 MATCH (t)<-[:ON]-(a:Anchor)<-[:ANCHORED]-(l:Lesson {state: 'active'})
@@ -511,7 +515,7 @@ def for_location(cur, repo: str, path: str, ranges: list[list[int]] | None, n: i
     if ranges is None:
         seeds, enclosing = [c["id"] for c in cands], []  # whole file: every symbol, 0 hops
     else:
-        seeds, enclosing = _split_seeds(cands)
+        seeds, enclosing = _innermost_seeds(cands)
     hop_cap = max_hops if ranges is not None else 0
 
     best: dict[str, dict] = {}
