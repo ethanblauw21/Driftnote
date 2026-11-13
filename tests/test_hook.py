@@ -38,7 +38,7 @@ def _run(args, payload, e):
 
 
 def _edit_step(root):
-    return {"hook_event_name": "PreToolUse", "tool_name": "Edit", "cwd": str(root),
+    return {"hook_event_name": "PreToolUse", "tool_name": "Edit", "cwd": str(root), "session_id": "sess-1",
             "tool_input": {"file_path": str(root / "pkg" / "core.py"), "old_string": '        print("x")',
                            "new_string": '        print("y")'}}
 
@@ -70,7 +70,8 @@ def test_claude_code_edit_injects_callee_lesson(repo):
     assert f"{lid}  pitfall  [fresh; callee Base.fail, 1 hop]" in ctx["additionalContext"]
     assert "relatehack lessons for pkg/core.py 14" in ctx["additionalContext"]
     rec = json.loads((tmp / "hook.jsonl").read_text().splitlines()[-1])
-    assert rec["shown"][0]["id"] == lid and rec["path"] == "pkg/core.py"
+    assert rec["shown"][0]["id"] == lid and rec["path"] == "pkg/core.py" and rec["session"] == "sess-1"
+    assert "feedback helped|not_applicable|wrong" in ctx["additionalContext"]
 
 
 def test_claude_code_nothing_to_say_prints_nothing(repo):

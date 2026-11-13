@@ -10,7 +10,7 @@ from pathlib import Path
 from . import embed, env, evalcode, lessons as L, search
 from .extract import _no_window, extract_repo
 from .store import invariants
-from .store.ingest import ingest
+from .store.ingest import BrokenAnchoredFiles, ingest
 
 ROOT = Path(__file__).resolve().parents[2]
 REPOS_TOML = ROOT / "benchmarks" / "repos.toml"
@@ -44,7 +44,11 @@ def cmd_index(args) -> int:
         root, repo, url, include = Path(args.path), args.repo or Path(args.path).resolve().name, "", args.include
     ex = extract_repo(root, repo, url=url, include=include)
     con = env.connect(args.store)
-    stats = ingest(con, ex)
+    try:
+        stats = ingest(con, ex, force=args.force)
+    except BrokenAnchoredFiles as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     fails = invariants.check(con, ex)
     if args.embedder != "none":
         e = embed.load(args.embedder)
@@ -127,7 +131,7 @@ def cmd_lesson(args) -> int:
 
 def cmd_feedback(args) -> int:
     with env.store(args.store, write=True) as con:
-        print(json.dumps(L.feedback(con, args.id, args.outcome, note=args.note or "")))
+        print(json.dumps(L.feedback(con, args.id, args.outcome, note=args.note or "", path=args.path)))
     return 0
 
 
@@ -199,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
     i.add_argument("--include", nargs="*", help="path prefixes to index")
     i.add_argument("--store", required=True, help="Relate store, e.g. graph.rl")
     i.add_argument("--embedder", default="jina", help="jina (default) | hash[:dim] (tests) | none")
+    i.add_argument("--force", action="store_true", help="index even if a file with lessons in it has syntax errors "
+                   "(its lost symbols, and those lessons' anchors, are dropped)")
     i.set_defaults(fn=cmd_index)
     q = sub.add_parser("search", help="search symbols")
     q.add_argument("query")
@@ -246,10 +252,12 @@ def main(argv: list[str] | None = None) -> int:
     one.add_argument("id")
     lesson_args(one)
     one.set_defaults(fn=cmd_lesson)
-    fb = sub.add_parser("feedback", help="helped | ignored | wrong (wrong retires the lesson)")
+    fb = sub.add_parser("feedback", help="helped | not_applicable | wrong (wrong retires the lesson; "
+                        "not_applicable never counts against it)")
     fb.add_argument("id")
-    fb.add_argument("outcome", choices=L.OUTCOMES)
+    fb.add_argument("outcome", choices=L.OUTCOMES + tuple(L.OUTCOME_ALIASES))
     fb.add_argument("--note")
+    fb.add_argument("--path", help="the file being changed when the lesson was shown")
     lesson_args(fb, need_repo=False)
     fb.set_defaults(fn=cmd_feedback)
     su = sub.add_parser("supersede", help="replace a lesson with a corrected one")

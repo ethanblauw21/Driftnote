@@ -79,7 +79,7 @@ def test_untouched_is_fresh_and_settled_by_stat(world):
     with env.store(world.store) as con:
         live = L.Live(con.cursor(), "fx", world.root)
         assert L.freshness(con.cursor(), [lid], live)[lid]["status"] == "fresh"
-        assert live.tiers == {"stat": 1, "hash": 0, "parse": 0}
+        assert live.tiers == {"stat": 1, "hash": 0, "parse": 0, "broken": 0}
 
 
 def test_touch_without_content_change_is_fresh_and_settled_by_hash(world):
@@ -90,7 +90,7 @@ def test_touch_without_content_change_is_fresh_and_settled_by_hash(world):
     with env.store(world.store) as con:
         live = L.Live(con.cursor(), "fx", world.root)
         assert L.freshness(con.cursor(), [lid], live)[lid]["status"] == "fresh"
-        assert live.tiers == {"stat": 0, "hash": 1, "parse": 0}
+        assert live.tiers == {"stat": 0, "hash": 1, "parse": 0, "broken": 0}
 
 
 def test_whitespace_and_move_keep_symbol_fresh(world):
@@ -330,3 +330,72 @@ def test_import_dry_run_writes_nothing_and_reports_each_bad_line(world):
         assert L.list_lessons(con.cursor(), "fx") == []
     with env.store(world.store, write=True) as con:
         assert L.import_(con, "fx", recs)["created"] == 1
+
+
+def test_not_applicable_is_recorded_per_showing_but_never_counts_against_the_lesson(world):
+    lid = world.remember("fail raises ValueError, not RuntimeError", [FAIL])["id"]
+    with env.store(world.store, write=True) as con:
+        a = L.feedback(con, lid, "not_applicable", session="s1", path="pkg/core.py", note="comment-only edit")
+        b = L.feedback(con, lid, "ignored", session="s1")  # the old name maps to not_applicable
+        c = L.feedback(con, lid, "helped", session="s2", path="pkg/util.py")
+    assert (a["counted"], b["outcome"], c["counted"]) == (False, "not_applicable", True)
+    with env.store(world.store) as con:
+        cur = con.cursor()
+        cur.execute("MATCH (l:Lesson {id: $id}) RETURN l.fb_helped AS h, l.fb_not_applicable AS na, l.state AS st",
+                    {"id": lid})
+        assert cur.fetchall() == [{"h": 1, "na": None, "st": "active"}]
+        cur.execute("MATCH (s:Session)-[r:SAW]->(:Lesson {id: $id}) RETURN s.id AS s, r.outcome AS o, r.path AS p "
+                    "ORDER BY r.at", {"id": lid})
+        assert cur.fetchall() == [{"s": "s1", "o": "not_applicable", "p": "pkg/core.py"},
+                                  {"s": "s1", "o": "not_applicable", "p": None},
+                                  {"s": "s2", "o": "helped", "p": "pkg/util.py"}]
+    with pytest.raises(L.LessonError, match="outcome"):
+        with env.store(world.store, write=True) as con:
+            L.feedback(con, lid, "meh")
+
+
+def test_feedback_without_a_session_is_still_kept(world):
+    lid = world.remember("fail raises ValueError, not RuntimeError", [FAIL])["id"]
+    with env.store(world.store, write=True) as con:
+        L.feedback(con, lid, "helped")
+    with env.store(world.store) as con:
+        cur = con.cursor()
+        cur.execute("MATCH (s:Session)-[:SAW]->(:Lesson {id: $id}) RETURN s.id AS s", {"id": lid})
+        assert cur.fetchall() == [{"s": "unattributed"}]
+
+
+# ---- syntax errors mid-edit (found dogfooding, 2026-11-13) --------------------------------
+
+def _break_before_helper(world):
+    # An unclosed bracket before `def helper` makes tree-sitter swallow the definition into the broken list.
+    world.edit("pkg/util.py", "def helper(n):", "BROKEN = [1, 2,\n\ndef helper(n):")
+
+
+def test_mid_edit_syntax_error_is_unverified_not_orphaned(world):
+    lid = world.remember("helper must stay pure", [HELPER])["id"]
+    _break_before_helper(world)
+    with env.store(world.store) as con:
+        cur = con.cursor()
+        live = L.Live(cur, "fx", world.root)
+        assert L.freshness(cur, [lid], live)[lid]["status"] == "stale"
+        assert live.tiers["broken"] == 1
+    got = world.pointers("pkg/util.py", [[1, 2]])
+    assert all(p.status != "orphaned" for p in got)
+
+
+def test_reindex_refuses_while_a_file_with_lessons_does_not_parse(world):
+    lid = world.remember("helper must stay pure", [HELPER])["id"]
+    _break_before_helper(world)
+    from relatehack.store.ingest import BrokenAnchoredFiles
+    with pytest.raises(BrokenAnchoredFiles, match="pkg/util.py"):
+        world.index()
+    assert world.status(lid, live=False) == "fresh"  # the store is untouched: the anchor is still linked
+    world.edit("pkg/util.py", "BROKEN = [1, 2,\n\n", "")
+    world.index()
+    assert world.status(lid, live=False) == "fresh"
+
+
+def test_a_broken_file_without_lessons_still_indexes(world):
+    world.remember("step must not swallow fail", [STEP])  # a lesson in core.py only
+    _break_before_helper(world)  # util.py has no lessons
+    world.index()  # no refusal

@@ -143,4 +143,5 @@ def extract(path: str, data: bytes) -> FileFacts:
     w = _Walker(path)
     w.facts.content_hash = content_hash(data)
     w.walk(tree.root_node, None, None, False)
+    w.facts.parse_error = tree.root_node.has_error
     return w.facts

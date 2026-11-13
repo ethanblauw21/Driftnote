@@ -252,7 +252,9 @@ MCP write tools, kept separate from the read-only server so read-only stays prov
   and snapshots each target's `body_hash`. It refuses an anchor that doesn't resolve to exactly one symbol.
 - `supersede(old_id, new_text, ...)` writes a new lesson, adds `SUPERSEDES`, and sets the old lesson's state to
   `superseded`.
-- `feedback(lesson_id, outcome)` updates `SAW.outcome` (`helped | ignored | wrong`). `wrong` is the signal to retire
+- `feedback(lesson_id, outcome, path)` records one showing as its own `SAW {at, outcome, note, path}` edge. As built,
+  the outcomes are `helped | not_applicable | wrong`. Only `helped` and `wrong` are counted on the lesson;
+  `not_applicable` stays on the showing and never counts against it. `wrong` is the signal to retire
   a lesson.
 - **Dedupe on write:** if there is an active lesson with the same anchor set and close text (start with a lexical
   overlap test), reinforce it with `hits += 1` instead of writing a duplicate.
