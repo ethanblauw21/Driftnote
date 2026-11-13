@@ -250,3 +250,26 @@ def test_log_records_busy_error_and_missing_needle(tmp_path, monkeypatch):
 
     assert hook.pointers_for({"tool": "Edit", "path": "/elsewhere/x.py", "old_strings": ["x"]}, cfg) == []
     assert rec()["outcome"] == "outside_root"
+
+
+def test_javascript_end_to_end(tmp_path):
+    """A lesson on a CommonJS prototype method shows for an edit inside it and for its caller, live (no re-index)."""
+    import shutil
+    from relatehack import env, hook, lessons
+    from relatehack.extract import extract_repo
+    from relatehack.store.ingest import ingest
+    fx = Path(__file__).parent / "conformance" / "js_cjs"
+    root = tmp_path / "js_cjs"
+    shutil.copytree(fx, root, ignore=shutil.ignore_patterns("expected.json"))
+    store = str(tmp_path / "g.rl")
+    with env.store(store, write=True) as con:
+        ingest(con, extract_repo(root, "js"))
+        lid = lessons.remember(con, "js", "drain must run after every push", ["lib/base.js::Queue.drain"])["id"]
+    cfg = hook.Config(store=store, repo="js", root=root)
+    f = root / "lib" / "base.js"
+    f.write_text(f.read_text().replace("return helper(this.items.length);",
+                                       "return helper(this.items.length) || 0;"), encoding="utf-8")
+    here = hook.pointers_for({"tool": "Edit", "path": str(f), "old_strings": ["return helper(this.items.length) || 0;"]}, cfg)
+    assert any(lid in line and "on Queue.drain" in line and "stale" in line for line in here), here
+    caller = hook.pointers_for({"tool": "Edit", "path": str(f), "old_strings": ["this.drain();"]}, cfg)
+    assert any(lid in line and "callee Queue.drain, 1 hop" in line for line in caller), caller

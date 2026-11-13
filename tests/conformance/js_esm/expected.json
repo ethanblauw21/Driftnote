@@ -1,0 +1,37 @@
+{
+  "_note": "Authored from ECMAScript module semantics and Node resolution, not from parser output. Never edit to match the extractor. .js, .mjs and .jsx are JavaScript. An extensionless relative specifier resolves to the .js file. A JSDoc `@param {Cls} name` is an explicit type, like a TypeScript annotation. A local bound to a factory call has no known class. JSX elements are not calls.",
+  "symbols": [
+    ["src/util.js::inc", "function"],
+    ["src/util.js::LIMIT", "variable"],
+    ["src/util.js::Base", "class"],
+    ["src/util.js::Base.fail", "method"],
+    ["src/util.js::main", "function"],
+    ["src/engine.mjs::Engine", "class"],
+    ["src/engine.mjs::Engine.step", "method"],
+    ["src/engine.mjs::Engine.run", "method"],
+    ["src/engine.mjs::make", "function"],
+    ["src/view.jsx::View", "function"],
+    ["src/view.jsx::build", "function"]
+  ],
+  "edges": [
+    ["IMPORTS", "src/engine.mjs", "./util", "src/util.js"],
+    ["IMPORTS", "src/engine.mjs", "./util.js", "src/util.js"],
+    ["IMPORTS", "src/engine.mjs", "node:path", "ext:node:path"],
+    ["IMPORTS", "src/view.jsx", "./engine.mjs", "src/engine.mjs"],
+    ["EXTENDS", "src/engine.mjs::Engine", "Base", "src/util.js::Base"],
+    ["READS", "src/util.js::Base.fail", "LIMIT", "src/util.js::LIMIT"],
+    ["CALLS", "src/util.js::main", "inc", "src/util.js::inc"],
+    ["CALLS", "src/engine.mjs::Engine.step", "this.fail", "src/util.js::Base.fail"],
+    ["CALLS", "src/engine.mjs::Engine.step", "inc", "src/util.js::inc"],
+    ["CALLS", "src/engine.mjs::Engine.run", "u.inc", "src/util.js::inc"],
+    ["CALLS", "src/engine.mjs::Engine.run", "main", "src/util.js::main"],
+    ["CALLS", "src/engine.mjs::Engine.run", "join", "ext:node:path#join"],
+    ["CALLS", "src/engine.mjs::make", "Engine", "src/engine.mjs::Engine"],
+    ["CALLS", "src/view.jsx::View", "eng.step", "src/engine.mjs::Engine.step"],
+    ["CALLS", "src/view.jsx::View", "make", "src/engine.mjs::make"],
+    ["CALLS", "src/view.jsx::View", "e.step", "unresolved"],
+    ["CALLS", "src/view.jsx::View", "e.run", "unresolved"],
+    ["CALLS", "src/view.jsx::build", "Engine", "src/engine.mjs::Engine"],
+    ["CALLS", "src/view.jsx::build", "e.run", "src/engine.mjs::Engine.run"]
+  ]
+}

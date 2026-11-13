@@ -11,7 +11,7 @@ shown as `stale`, never silently dropped.
 ## Status
 
 Working, and being dogfooded:
-- the code graph (Python and TypeScript);
+- the code graph (Python, TypeScript and JavaScript, including CommonJS);
 - lessons anchored to it, with derived freshness (`fresh | drifted | stale | orphaned`);
 - a Claude Code hook that shows lesson pointers before Read and Edit;
 - MCP servers for the code graph (read-only) and for lessons (writes).

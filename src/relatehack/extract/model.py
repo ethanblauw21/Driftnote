@@ -50,6 +50,7 @@ class Binding:
     target_path: str | None = None  # in-repo file the specifier resolves to
     external: bool = False  # specifier is a dependency, not a repo file
     reexport: bool = False  # TS `export ... from`; not an import of this file's own use
+    cjs: bool = False  # `x = require(...)`: x is module.exports, the module's single value if it assigns one
 
 
 @dataclass
@@ -70,6 +71,7 @@ class FileFacts:
     bindings: list[Binding] = field(default_factory=list)
     refs: list[Ref] = field(default_factory=list)
     default_export: str | None = None  # TS: scope of the `export default` symbol
+    aliases: dict[str, str] = field(default_factory=dict)  # CommonJS `exports = {run: helper}`: run -> helper
     parse_error: bool = False  # tree-sitter recovered from a syntax error: symbols after it may be missing
     # function scope -> {parameter or local variable: annotated class name}, from explicit annotations only
     var_types: dict[str, dict[str, str]] = field(default_factory=dict)

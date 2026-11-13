@@ -23,8 +23,12 @@ from . import python, typescript
 from .model import Binding, FileFacts, Ref, Sym
 
 FRONTENDS = {".py": python.extract, ".ts": typescript.extract, ".tsx": typescript.extract,
-             ".mts": typescript.extract, ".cts": typescript.extract}
-SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "dist", "build", "__pycache__", ".cache"}
+             ".mts": typescript.extract, ".cts": typescript.extract,
+             ".js": typescript.extract, ".jsx": typescript.extract, ".mjs": typescript.extract,
+             ".cjs": typescript.extract}
+SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "dist", "build", "__pycache__", ".cache", "coverage",
+             ".next", ".nuxt", ".svelte-kit", ".turbo", ".firebase", "bower_components"}
+MAX_JS_BYTES = 512_000  # bigger .js files are almost always bundled or vendored, not source
 
 PY_BUILTINS = set(dir(builtins))
 TS_GLOBALS = {
@@ -78,7 +82,7 @@ def list_files(root: Path, include: list[str] | None = None) -> list[str]:
         paths = [p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()]
     out = []
     for p in paths:
-        if Path(p).suffix not in FRONTENDS or p.endswith(".d.ts"):
+        if Path(p).suffix not in FRONTENDS or p.endswith((".d.ts", ".min.js", ".bundle.js")):
             continue
         if SKIP_DIRS.intersection(p.split("/")[:-1]):
             continue
@@ -138,7 +142,8 @@ class _Modules:
                 stem = base[: -len(js)]
                 if base[: -len(js)] + ts in self.paths:
                     return base[: -len(js)] + ts
-        for cand in (base, stem + ".ts", stem + ".tsx", stem + "/index.ts", stem + "/index.tsx"):
+        exts = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
+        for cand in (base, *(stem + e for e in exts), *(stem + "/index" + e for e in exts)):
             if cand in self.paths:
                 return cand
         return None
@@ -215,6 +220,8 @@ class _Resolver:
         parts = scope.split(".")
         if parts[0] == "default" and f.default_export:
             return self.lookup(path, ".".join([f.default_export] + parts[1:]), depth + 1)
+        if parts[0] in f.aliases:  # CommonJS `module.exports = {run: helper}`
+            return self.lookup(path, ".".join([f.aliases[parts[0]]] + parts[1:]), depth + 1)
         for b in f.bindings:
             if b.local == parts[0]:
                 return self.through(b, parts[1:], depth + 1)
@@ -231,6 +238,15 @@ class _Resolver:
             return {"specifier": b.module, "name": name}
         if b.target_path is None:
             return None
+        if b.cjs:  # `x = require(...)`: x is module.exports
+            target = self.files.get(b.target_path)
+            single = target.default_export if target is not None else None
+            if not rest:
+                return self.lookup(b.target_path, single, depth) if single else None
+            found = self.lookup(b.target_path, ".".join(rest), depth)
+            if found is None and single:
+                found = self.lookup(b.target_path, ".".join([single] + rest), depth)
+            return found
         if b.attr is None:  # module binding: walk submodules, then look inside
             target = b.target_path
             while rest and len(rest) > 1:
@@ -287,7 +303,7 @@ class _Resolver:
                 if found is not None:
                     return self._symbol(*found), "import", True, 1.0
                 return self._unresolved(ref.target), "unresolved", False, 0.0
-        if (f.lang == "python" and head in PY_BUILTINS) or (f.lang == "typescript" and head in TS_GLOBALS):
+        if (f.lang == "python" and head in PY_BUILTINS) or (f.lang != "python" and head in TS_GLOBALS):
             return self._external("builtins" if f.lang == "python" else "global", ref.target), "builtin", True, 1.0
         # Last resort, bare names only: a receiver of unknown type (`rv.update`) proves nothing.
         cands = [(p, s) for p, s in self.by_name.get(head, [])
