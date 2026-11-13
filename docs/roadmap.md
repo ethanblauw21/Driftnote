@@ -3,6 +3,13 @@
 Status: **plan, not commitment.** Written 2026-11-12, day 1. Revisit at each weekly check-in and update this file
 when the plan changes. The design behind phases 1–2 is in `docs/lessons-design.md`.
 
+**Progress (2026-11-12, end of day 1):**
+- Phase 0 is done.
+- Phase 1 week A is done, and part of week B (re-anchoring, supersede, feedback).
+- Enough of phase 2 is done to dogfood: the hook, its Claude Code adapter, and the lessons MCP server.
+
+Still open in phase 1: drift tuning, plus the lesson gold set and eval 2. See `docs/decisions.md`.
+
 Submission target: **2026-12-10**, a day before the deadline of 2026-12-11 18:00 PST. Thanksgiving falls on Thursday,
 2026-11-26, so assume that week is short.
 
@@ -98,9 +105,14 @@ Ranked by value to the judges:
    there's no data concern).
 2. **A second agent adapter** (Codex or another CLI agent). This shows the hook core really is agent-neutral, as
    designed.
-3. **Concept anchors** with the fixed vocabulary, if phase 2 skipped them.
-4. **Held-out eval run** for retrieval and hook gold on lru-cache and bullmq, reported separately.
-5. **Retrieval polish** from the `HANDOFF.md` list. Last, because judges weigh it least.
+3. **Shared lessons across projects** (`docs/lessons-design.md`, "Shared lessons across projects"). This needs the
+   External and Command anchors from phase 2. It adds a per-machine commons store, publishing only with the user's
+   explicit approval, and freshness by tool identity. Demo: a lesson learned in one project prevents the same
+   mistake in another. It's the strongest fit for the "Context, Connected" theme, so it comes first if phase 2
+   finishes early.
+4. **Concept anchors** with the fixed vocabulary, if phase 2 skipped them.
+5. **Held-out eval run** for retrieval and hook gold on lru-cache and bullmq, reported separately.
+6. **Retrieval polish** from the `HANDOFF.md` list. Last, because judges weigh it least.
 
 ## Explicitly out of scope
 

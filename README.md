@@ -10,7 +10,21 @@ shown as `stale`, never silently dropped.
 
 ## Status
 
-Week 1 (extractor, schema, idempotent ingest, invariants). See `docs/` as it fills in.
+Working, and being dogfooded:
+- the code graph (Python and TypeScript);
+- lessons anchored to it, with derived freshness (`fresh | drifted | stale | orphaned`);
+- a Claude Code hook that shows lesson pointers before Read and Edit;
+- MCP servers for the code graph (read-only) and for lessons (writes).
+
+Plan: `docs/roadmap.md`. Design: `docs/lessons-design.md`. Measured results and decisions: `docs/decisions.md`.
+
+## Use it on your own repo with Claude Code
+
+```
+relatehack setup-claude     # index the repo, import lessons/seed.jsonl, add the hook to .claude/settings.local.json
+```
+
+Then run the two `claude mcp add` commands it prints. Details, and what the hook shows: `docs/dogfooding.md`.
 
 ## Quick start (dev)
 
@@ -31,6 +45,11 @@ with `--store` or the `RELATEHACK_STORE` env var:
 ```json
 { "mcpServers": { "relatehack": { "command": "relatehack-mcp", "env": { "RELATEHACK_STORE": "/path/to/store.rl" } } } }
 ```
+
+`relatehack-lessons-mcp` is the write side: `remember`, `lessons_for`, `lesson`, `list_lessons`, `feedback`,
+`supersede`, `reanchor_proposals`, `reanchor` and `reindex`. It's configured with `RELATEHACK_STORE`,
+`RELATEHACK_REPO` and `RELATEHACK_ROOT`. Both servers open the store per call, because Relate locks a store per
+process.
 
 Relate telemetry is switched off in every process this package starts (`RELATE_TELEMETRY=0`, `DO_NOT_TRACK=1`).
 

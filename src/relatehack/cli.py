@@ -7,7 +7,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from . import embed, env, evalcode, search
+from . import embed, env, evalcode, lessons as L, search
 from .extract import _no_window, extract_repo
 from .store import invariants
 from .store.ingest import ingest
@@ -87,6 +87,105 @@ def cmd_stats(args) -> int:
     return 0
 
 
+def _ctx(args):
+    root = Path(args.root).resolve()
+    return root, args.repo or root.name
+
+
+def cmd_remember(args) -> int:
+    root, repo = _ctx(args)
+    with env.store(args.store, write=True) as con:
+        out = L.remember(con, repo, args.text, args.anchor, args.kind, args.polarity, args.body or "")
+    print(json.dumps(out))
+    return 0
+
+
+def cmd_lessons(args) -> int:
+    root, repo = _ctx(args)
+    ranges = None
+    if args.lines:
+        a, _, b = args.lines.partition("-")
+        ranges = [[int(a), int(b or a)]]
+    with env.store(args.store) as con:
+        cur = con.cursor()
+        if args.path:
+            for p in L.for_location(cur, repo, args.path, ranges, n=args.n, live=L.Live(cur, repo, root)):
+                print(p.line())
+        else:
+            for r in L.list_lessons(cur, repo, None if args.all else "active"):
+                print(f"{r['id']}  {r['kind']}  {r['state']}  hits={r['hits']}  {r['text']}  "
+                      f"<- {', '.join(L.short(a) for a in r['anchors'])}")
+    return 0
+
+
+def cmd_lesson(args) -> int:
+    root, repo = _ctx(args)
+    with env.store(args.store) as con:
+        print(json.dumps(L.lesson(con.cursor(), args.id, L.Live(con.cursor(), repo, root)), indent=2))
+    return 0
+
+
+def cmd_feedback(args) -> int:
+    with env.store(args.store, write=True) as con:
+        print(json.dumps(L.feedback(con, args.id, args.outcome, note=args.note or "")))
+    return 0
+
+
+def cmd_supersede(args) -> int:
+    with env.store(args.store, write=True) as con:
+        print(json.dumps(L.supersede(con, args.id, args.text, args.anchor or None, body=args.body or "")))
+    return 0
+
+
+def cmd_reanchor(args) -> int:
+    root, repo = _ctx(args)
+    if args.anchor_id:
+        with env.store(args.store, write=True) as con:
+            print(json.dumps(L.reanchor(con, args.anchor_id, args.target)))
+        return 0
+    with env.store(args.store) as con:
+        props = L.reanchor_proposals(con.cursor(), repo)
+    for pr in props:
+        print(f"{pr['anchor']}  {pr['reason']}  {pr['was']} -> {pr['now']}")
+    if props and args.apply:
+        with env.store(args.store, write=True) as con:
+            for pr in props:
+                L.reanchor(con, pr["anchor"], pr["now"])
+        print(f"applied {len(props)}")
+    return 0
+
+
+def cmd_export(args) -> int:
+    root, repo = _ctx(args)
+    with env.store(args.store) as con:
+        recs = L.export(con.cursor(), repo)
+    text = "".join(json.dumps(r) + "\n" for r in recs)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+        print(f"exported {len(recs)} lessons to {args.out}")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def cmd_import(args) -> int:
+    root, repo = _ctx(args)
+    recs = [json.loads(line) for line in Path(args.file).read_text(encoding="utf-8").splitlines() if line.strip()]
+    with env.store(args.store, write=not args.dry_run) as con:
+        print(json.dumps(L.import_(con, repo, recs, dry_run=args.dry_run), indent=2))
+    return 0
+
+
+def cmd_setup_claude(args) -> int:
+    from .setup_claude import setup
+    out = setup(Path(args.root), repo=args.repo, store=args.store, index=not args.no_index)
+    print(json.dumps({k: v for k, v in out.items() if k != "mcp_commands"}, indent=2))
+    print("\nRegister the MCP servers (once, from the repo root):")
+    for c in out["mcp_commands"]:
+        print("  " + c)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="relatehack")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -120,10 +219,77 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("stats", help="counts per repo in a store")
     s.add_argument("--store", required=True)
     s.set_defaults(fn=cmd_stats)
+
+    def lesson_args(sp, need_repo=True):
+        sp.add_argument("--store", required=True)
+        if need_repo:
+            sp.add_argument("--root", default=".", help="repo root on disk (default: cwd)")
+            sp.add_argument("--repo", help="repo id in the store (default: root folder name)")
+
+    r = sub.add_parser("remember", help="record a lesson anchored to code")
+    r.add_argument("text")
+    r.add_argument("--anchor", "-a", action="append", required=True, help="symbol fqn (path::scope), unique name, "
+                   "or file path; repeat for several")
+    r.add_argument("--kind", choices=L.KINDS, default="pitfall")
+    r.add_argument("--polarity", choices=L.POLARITIES, default="dont")
+    r.add_argument("--body")
+    lesson_args(r)
+    r.set_defaults(fn=cmd_remember)
+    ls = sub.add_parser("lessons", help="lessons for a file and lines (the hook's view), or list all")
+    ls.add_argument("path", nargs="?", help="repo-relative file path")
+    ls.add_argument("--lines", help="e.g. 40-52")
+    ls.add_argument("-n", type=int, default=10)
+    ls.add_argument("--all", action="store_true", help="when listing, include superseded and retired")
+    lesson_args(ls)
+    ls.set_defaults(fn=cmd_lessons)
+    one = sub.add_parser("lesson", help="one lesson in full, with anchor status")
+    one.add_argument("id")
+    lesson_args(one)
+    one.set_defaults(fn=cmd_lesson)
+    fb = sub.add_parser("feedback", help="helped | ignored | wrong (wrong retires the lesson)")
+    fb.add_argument("id")
+    fb.add_argument("outcome", choices=L.OUTCOMES)
+    fb.add_argument("--note")
+    lesson_args(fb, need_repo=False)
+    fb.set_defaults(fn=cmd_feedback)
+    su = sub.add_parser("supersede", help="replace a lesson with a corrected one")
+    su.add_argument("id")
+    su.add_argument("text")
+    su.add_argument("--anchor", "-a", action="append")
+    su.add_argument("--body")
+    lesson_args(su, need_repo=False)
+    su.set_defaults(fn=cmd_supersede)
+    ra = sub.add_parser("reanchor", help="list (or --apply) re-anchor proposals, or move one anchor")
+    ra.add_argument("anchor_id", nargs="?")
+    ra.add_argument("target", nargs="?")
+    ra.add_argument("--apply", action="store_true", help="apply every proposal")
+    lesson_args(ra)
+    ra.set_defaults(fn=cmd_reanchor)
+    xp = sub.add_parser("export-lessons", help="active lessons as JSONL (anchors as fqns)")
+    xp.add_argument("--out")
+    lesson_args(xp)
+    xp.set_defaults(fn=cmd_export)
+    ip = sub.add_parser("import-lessons", help="remember each JSONL record (dedupes against existing lessons)")
+    ip.add_argument("file")
+    ip.add_argument("--dry-run", action="store_true", help="check every record's anchors; write nothing")
+    lesson_args(ip)
+    ip.set_defaults(fn=cmd_import)
+    sc = sub.add_parser("setup-claude", help="index this repo and wire the lesson hook into Claude Code "
+                        "(.claude/settings.local.json)")
+    sc.add_argument("--root", default=".", help="repo root (default: cwd)")
+    sc.add_argument("--repo", help="repo id (default: root folder name)")
+    sc.add_argument("--store", help="default: <root>/.relatehack/graph.rl")
+    sc.add_argument("--no-index", action="store_true")
+    sc.set_defaults(fn=cmd_setup_claude)
+
     args = p.parse_args(argv)
     if args.cmd == "index" and not (args.path or args.pinned):
         p.error("index needs a path or --pinned")
-    return args.fn(args)
+    try:
+        return args.fn(args)
+    except (L.LessonError, env.StoreBusy) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

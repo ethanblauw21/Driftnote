@@ -117,8 +117,49 @@
 - **CALLS is one edge per call site**, not per target (measured: `Path.convert` has 6 edges to `ParamType.fail`).
   Degree for the hook's penalty counts distinct neighbour symbols, not edges.
 
+### 2026-11-12 (phase 1 core and a dogfoodable hook)
+- Built `lessons.py`, `hook.py`, `lessons_mcp.py`, `setup_claude.py`, and CLI commands for remember, lessons,
+  lesson, feedback, supersede, reanchor, export/import-lessons and setup-claude. `EXTRACTOR_VERSION` is 3:
+  - `:File` gains `mtime_ns` and `size`, stat'ed *before* the read, so a file edited mid-index looks changed.
+  - `:Symbol` gains `shape_hash`.
+  - Ingest sets `body_changed_at` and `content_changed_at`.
+  77 tests pass.
+- **Relate locks a store per process** (measured). While one process holds a store read-write, no other process
+  can open it, even read-only. Readers can share, but they block writers. The read-only MCP server held its
+  connection for life, which would have made every lesson write and re-index fail during a session. Every
+  server and the hook now open the store per call through `env.store()`, which retries for up to 3 s (0.5 s in
+  the hook, which then shows nothing). Open + query + close costs about 43–54 ms median (measured, click store).
+- **The anchor is a node and freshness is derived**, as designed. The mutation suite in `tests/test_lessons.py`
+  passes every scripted edit, checked both by the lazy working-tree check and after a re-index. The edits:
+  untouched, touch, whitespace and move, body edit, a sibling function's edit, a file anchor, callee edits at 1
+  and 2 hops, a callee edit made before the lesson was written, delete, move to another file, rename, rename
+  plus rewrite, a deleted file, and worst-anchor-wins.
+- **`body_hash` includes the definition line, so a rename always changes it.** Rename recovery by body hash
+  would only ever have caught moves. `shape_hash` masks the symbol's own name at its first occurrence (after any
+  decorators). Re-anchor proposals use `body_hash` for moves and `shape_hash` for renames. When the shape
+  matches, the anchor's hash follows the code, so a pure rename comes back `fresh`.
+- **Enclosing symbols leaked their callers** (found by the suite). Editing a method also seeded its class, whose
+  line span overlaps the edit, and the class's callers came in (the fixture's `make()`, which builds `Engine`).
+  Only the innermost touched symbols now get the call-graph walk. Enclosing symbols contribute their own lessons
+  at a fixed score of 0.5, shown as `inside <Class>`.
+- **Hook cost** (measured, a cold subprocess like Claude Code runs it): 127 ms median on click (121–145, n=8), and
+  126–171 ms on this repo. The hook never loads the embedding model.
+- PreToolUse `additionalContext` puts the pointers in front of the agent before the tool runs (Claude Code 2.1.9+).
+- MCP Inspector 2.8.0 pass, scripted in `scripts/inspector.py`: all 15 read-only server outputs are unchanged
+  after the per-call connection change (compared as parsed JSON). The lessons server passes `tools/list` with
+  read-only hints on 4 of 9 tools, and bad arguments give `isError: true` (exit 5).
+- **First dogfooding observation** (judged, n=1): editing `ingest` surfaces the hook's "never block the tool
+  call" lesson as a caller 2 hops up. The lesson is true but it's about the caller's contract, not about
+  `ingest`. Eval 2 should measure whether 2-hop *caller* lessons earn their slot, or whether callers should stop
+  at 1 hop.
+- 13 seed lessons from this project's own work are in `lessons/seed.jsonl`, and `setup-claude` imports them.
+  Lessons can't anchor to non-code files yet: the conformance-fixture rule couldn't be anchored to
+  `expected.json`.
+
 ### Next
-- Phase 1 week A (`docs/roadmap.md`): `:Anchor` model, `body_changed_at` / `mtime` / `size` at ingest, derived
-  freshness with the lazy cascade, `remember`, and the freshness mutation suite.
+- Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
+- The lesson gold set and eval 2 (hook retrieval vs a 0-hop baseline), including caller-at-2-hops against
+  caller-at-1-hop.
+- Phase 2: non-code anchors (External, then Command), sessions and SAW logging in the hook, behaviour A/B.
 - Frozen retrieval items, moved to the stretch list: the jina query-instruction A/B, a second vector for DESCRIBED
   queries, and the held-out run.

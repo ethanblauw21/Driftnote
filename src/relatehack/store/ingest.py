@@ -15,6 +15,18 @@ from . import schema
 BATCH = 500
 
 
+_last_ms = 0
+
+
+def now_ms() -> int:
+    """Run and lesson times are integer epoch milliseconds: they order, compare and serialise without fuss.
+    Strictly increasing within a process, so an index run and a lesson written in the same millisecond still
+    order the way they happened."""
+    global _last_ms
+    _last_ms = max(_last_ms + 1, time.time_ns() // 1_000_000)
+    return _last_ms
+
+
 def _rows(cur, query: str, params: dict | None = None) -> list[dict]:
     cur.execute(query, params or {})
     return cur.fetchall() if cur.description else []
@@ -35,18 +47,28 @@ def ingest(con, ex: Extraction) -> dict:
     schema.apply(cur)
     con.commit()
     snap, repo = uuid.uuid4().hex, ex.repo["id"]
+    now = now_ms()
 
     cur.execute("MERGE (r:Repo {id: $repo.id}) SET r += $repo", {"repo": ex.repo})
     cur.execute(
-        "MERGE (s:Snapshot {id: $s.id}) SET s += $s, s.indexed_at = datetime(), s.run = $run "
+        "MERGE (s:Snapshot {id: $s.id}) SET s += $s, s.indexed_at = datetime(), s.run = $run, s.run_at = $now "
         "WITH s MATCH (r:Repo {id: $s.repo}) MERGE (s)-[:OF]->(r)",
-        {"s": ex.snapshot, "run": snap},
+        {"s": ex.snapshot, "run": snap, "now": now},
     )
 
-    for label, rows in (("File", ex.files), ("Symbol", ex.symbols),
-                        ("External", list(ex.externals.values())), ("Unresolved", list(ex.unresolved.values()))):
-        _batched(cur, f"UNWIND $rows AS r MERGE (n:Code {{id: r.id}}) SET n:{label}, n += r, n.seen = $snap",
-                 rows, snap)
+    # When a body (or a file's bytes) last changed, in run time. Read before `n += r` overwrites the hash.
+    # Lesson drift compares a callee's body_changed_at with the lesson's created_at.
+    for label, rows, hash_prop, changed in (
+            ("File", ex.files, "content_hash", "content_changed_at"),
+            ("Symbol", ex.symbols, "body_hash", "body_changed_at"),
+            ("External", list(ex.externals.values()), None, None),
+            ("Unresolved", list(ex.unresolved.values()), None, None)):
+        track = (f"ON CREATE SET n.{changed} = $now "
+                 f"ON MATCH SET n.{changed} = CASE WHEN n.{hash_prop} IS NULL OR n.{hash_prop} <> r.{hash_prop} "
+                 f"THEN $now ELSE n.{changed} END ") if hash_prop else ""
+        for i in range(0, len(rows), BATCH):
+            cur.execute(f"UNWIND $rows AS r MERGE (n:Code {{id: r.id}}) {track}SET n:{label}, n += r, n.seen = $snap",
+                        {"rows": rows[i:i + BATCH], "snap": snap, "now": now})
     con.commit()
 
     _batched(cur, "UNWIND $rows AS r MATCH (a:Repo {id: r.src}), (b:Code {id: r.dst}) "

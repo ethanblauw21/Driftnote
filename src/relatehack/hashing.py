@@ -31,6 +31,16 @@ def body_hash(text: str) -> str:
     return _h(normalize(text))
 
 
+def shape_hash(text: str, name: str) -> str:
+    """body_hash with the symbol's own name masked at its first occurrence (the `def`/`class`/`function` line,
+    after any decorators), so a pure rename keeps its shape. Used to propose re-anchoring a lesson whose
+    function was renamed: body_hash includes the definition line, so it always changes on a rename."""
+    text = normalize(text)
+    if name:
+        text = re.sub(rf"(?<![A-Za-z0-9_$]){re.escape(name)}(?![A-Za-z0-9_$])", "\0", text, count=1)
+    return _h(text)
+
+
 def content_hash(data: bytes) -> str:
     return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()[:32]
 

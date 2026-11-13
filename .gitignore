@@ -10,3 +10,6 @@ build/
 # scratch stores; the one committed store is listed in the README
 *.rl
 !store/*.rl
+# per-machine lesson store, hook log and Claude Code local settings (relatehack setup-claude)
+.relatehack/
+.claude/settings.local.json

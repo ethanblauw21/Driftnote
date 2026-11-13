@@ -1,0 +1,1 @@
+{"result": {"content": [{"type": "text", "text": "Error executing tool remember: no symbol or file in repo 'fx' matches 'pkg/nope.py::gone'"}], "isError": true}}

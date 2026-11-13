@@ -1,0 +1,162 @@
+"""The lesson hook (as a subprocess, the way an agent runs it) and the lessons MCP server."""
+
+import asyncio
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from relatehack import env, hook, lessons as L, lessons_mcp
+from relatehack.extract import extract_repo
+from relatehack.store.ingest import ingest
+
+FIXTURE = Path(__file__).parent / "conformance" / "py_basic"
+HOOK = [sys.executable, "-m", "relatehack.hook"]
+STEP, FAIL = "pkg/core.py::Engine.step", "pkg/util.py::Base.fail"
+
+
+@pytest.fixture
+def repo(tmp_path):
+    root = tmp_path / "fx"
+    shutil.copytree(FIXTURE, root, ignore=shutil.ignore_patterns("expected.json"))
+    store = str(tmp_path / "g.rl")
+    with env.store(store, write=True) as con:
+        ingest(con, extract_repo(root, "fx"))
+        lid = L.remember(con, "fx", "fail raises ValueError, not RuntimeError", [FAIL])["id"]
+    e = {**os.environ, "RELATEHACK_STORE": store, "RELATEHACK_REPO": "fx", "RELATEHACK_ROOT": str(root),
+         "RELATEHACK_HOOK_LOG": str(tmp_path / "hook.jsonl")}
+    return root, store, lid, e, tmp_path
+
+
+def _run(args, payload, e):
+    return subprocess.run(HOOK + args, input=json.dumps(payload), capture_output=True, text=True, env=e, timeout=60)
+
+
+def _edit_step(root):
+    return {"hook_event_name": "PreToolUse", "tool_name": "Edit", "cwd": str(root),
+            "tool_input": {"file_path": str(root / "pkg" / "core.py"), "old_string": '        print("x")',
+                           "new_string": '        print("y")'}}
+
+
+def test_line_ranges():
+    text = "a\nb\nc\nd\n"
+    assert hook.line_ranges(text, ["b\nc"]) == [[2, 3]]
+    assert hook.line_ranges(text, ["zz", ""]) is None
+
+
+def test_claude_code_payload_mapping():
+    m = hook.from_claude_code
+    assert m({"tool_name": "Read", "tool_input": {"file_path": "/x.py"}})["ranges"] is None
+    assert m({"tool_name": "Read", "tool_input": {"file_path": "/x.py", "offset": 10, "limit": 20}})["ranges"] == [[10, 29]]
+    assert m({"tool_name": "Read", "tool_input": {"file_path": "/x.py", "offset": 1, "limit": 2000}})["ranges"] is None
+    assert m({"tool_name": "Edit", "tool_input": {"file_path": "/x.py", "old_string": "q"}})["old_strings"] == ["q"]
+    assert m({"tool_name": "MultiEdit", "tool_input": {"file_path": "/x.py", "edits": [{"old_string": "a"},
+             {"old_string": "b"}]}})["old_strings"] == ["a", "b"]
+    assert m({"tool_name": "Write", "tool_input": {"file_path": "/x.py"}})["ranges"] is None
+    assert m({"tool_name": "Bash", "tool_input": {"command": "ls"}}) is None
+
+
+def test_claude_code_edit_injects_callee_lesson(repo):
+    root, store, lid, e, tmp = repo
+    out = _run(["claude-code"], _edit_step(root), e)
+    assert out.returncode == 0, out.stderr
+    ctx = json.loads(out.stdout)["hookSpecificOutput"]
+    assert ctx["hookEventName"] == "PreToolUse"
+    assert f"{lid}  pitfall  [fresh; callee Base.fail, 1 hop]" in ctx["additionalContext"]
+    assert "relatehack lessons for pkg/core.py 14" in ctx["additionalContext"]
+    rec = json.loads((tmp / "hook.jsonl").read_text().splitlines()[-1])
+    assert rec["shown"][0]["id"] == lid and rec["path"] == "pkg/core.py"
+
+
+def test_claude_code_nothing_to_say_prints_nothing(repo):
+    root, store, lid, e, tmp = repo
+    payload = {"tool_name": "Read", "cwd": str(root), "tool_input": {"file_path": str(root / "app.py")}}
+    out = _run(["claude-code"], payload, e)
+    assert (out.returncode, out.stdout) == (0, "")
+
+
+def test_hook_is_silent_without_config_or_outside_the_repo(repo, tmp_path):
+    root, store, lid, e, tmp = repo
+    bare = {k: v for k, v in e.items() if not k.startswith("RELATEHACK_")}
+    assert _run(["claude-code"], _edit_step(root), bare).stdout == ""
+    outside = {"tool_name": "Read", "cwd": str(root), "tool_input": {"file_path": str(tmp_path / "elsewhere.py")}}
+    assert _run(["claude-code"], outside, e).stdout == ""
+
+
+def test_hook_fails_open_while_the_store_is_locked(repo):
+    root, store, lid, e, tmp = repo
+    holder = subprocess.Popen([sys.executable, "-c", "import sys, time; sys.path.insert(0, %r); "
+                               "from relatehack import env; c = env.connect(%r); print('held', flush=True); "
+                               "time.sleep(4)" % (str(Path(__file__).parents[1] / "src"), store)],
+                              stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        t0 = time.monotonic()
+        out = _run(["claude-code"], _edit_step(root), e)
+        assert (out.returncode, out.stdout) == (0, "")
+        assert time.monotonic() - t0 < 3.5  # gave up after STORE_WAIT rather than waiting for the lock
+    finally:
+        holder.wait()
+
+
+def test_garbage_input_never_breaks_the_tool_call(repo):
+    root, store, lid, e, tmp = repo
+    out = subprocess.run(HOOK + ["claude-code"], input="not json", capture_output=True, text=True, env=e)
+    assert out.returncode == 0 and out.stdout == "" and "relatehack-hook" in out.stderr
+
+
+def test_generic_adapter(repo):
+    root, store, lid, e, tmp = repo
+    ev = {"tool": "edit", "path": str(root / "pkg" / "core.py"), "ranges": [[12, 15]]}
+    out = _run(["generic"], ev, e)
+    assert lid in out.stdout
+
+
+def test_reindex_makes_new_code_anchorable(repo):
+    root, store, lid, e, tmp = repo
+    (root / "pkg" / "new.py").write_text("def fresh_fn():\n    return 1\n")
+    with env.store(store, write=True) as con, pytest.raises(L.LessonError):
+        L.remember(con, "fx", "x", ["pkg/new.py::fresh_fn"])
+    out = _run(["reindex"], {"cwd": str(root)}, e)
+    assert out.returncode == 0 and '"invariants": "ok"' in out.stderr
+    with env.store(store, write=True) as con:
+        assert L.remember(con, "fx", "x", ["pkg/new.py::fresh_fn"])["action"] == "created"
+
+
+def test_lessons_mcp_round_trip(repo):
+    root, store, lid, e, tmp = repo
+    mcp = lessons_mcp.build(lessons_mcp.Ctx(store, "fx", root))
+
+    def call(name, **args):
+        out = asyncio.run(mcp.call_tool(name, args))
+        return out[1] if isinstance(out, tuple) else json.loads(out[0].text)
+
+    new = call("remember", text="step must not swallow fail", anchors=[STEP])
+    assert new["action"] == "created"
+    got = call("lessons_for", path="pkg/core.py", start_line=12, end_line=15)["lessons"]
+    assert [x["id"] for x in got][:2] == [new["id"], lid]
+    assert call("feedback", id=lid, outcome="helped")["state"] == "active"
+    assert call("lesson", id=lid)["status"] == "fresh"
+    assert len(call("list_lessons")["lessons"]) == 2
+
+
+def test_setup_claude_is_idempotent_and_keeps_existing_settings(tmp_path):
+    from relatehack.setup_claude import setup
+    root = tmp_path / "fx"
+    shutil.copytree(FIXTURE, root, ignore=shutil.ignore_patterns("expected.json"))
+    (root / ".claude").mkdir()
+    (root / ".claude" / "settings.local.json").write_text(json.dumps(
+        {"permissions": {"allow": ["Bash(ls)"]}, "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": []}]}}))
+    first = setup(root)
+    assert first["settings_changed"] and first["indexed"]["invariants"] == "ok"
+    s = json.loads((root / ".claude" / "settings.local.json").read_text())
+    assert s["permissions"] == {"allow": ["Bash(ls)"]}
+    assert [g["matcher"] for g in s["hooks"]["PreToolUse"]] == ["Bash", "Read|Edit|MultiEdit|Write"]
+    assert s["env"]["RELATEHACK_REPO"] == "fx" and s["env"]["RELATEHACK_STORE"].endswith("graph.rl")
+    assert "reindex" in s["hooks"]["Stop"][0]["hooks"][0]["command"]
+    assert setup(root)["settings_changed"] is False

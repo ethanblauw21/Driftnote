@@ -1,6 +1,8 @@
 # Lessons, anchors and staleness — design draft
 
-Status: **draft, nothing built.** This is the primary feature of the entry. The code graph and search exist to serve
+Status: **phase 1 core built 2026-11-12** (`src/relatehack/lessons.py`, `hook.py`, `lessons_mcp.py`; tests in
+`tests/test_lessons.py`). Where the code and this doc differ, the code wins; differences found while building are
+logged in `docs/decisions.md`. This is the primary feature of the entry. The code graph and search exist to serve
 it. Every Cypher block below is untested against Relate 1.0.1; the "Verify in Relate" list at the end says what to
 check first.
 
@@ -31,7 +33,8 @@ neighbourhood, it spreads staleness along dependencies, and it re-attaches ancho
    -[:EVIDENCED_BY]->(:ToolCall {id, tool, args_digest, error, at})
    -[:SUPERSEDES | :CONTRADICTS | :REFINES]->(:Lesson)
 
-(:Anchor {id, repo, target_id, fqn_at_write, path_at_write, body_hash_at_write, created_at})
+(:Anchor {id, repo, kind: symbol|file, target_id, fqn_at_write, path_at_write, scope_at_write,
+          hash_at_write, shape_at_write, created_at})
 ```
 
 - `text` is the one-line pointer the hook shows. `body` is the short explanation behind `lesson(id)`.
@@ -42,10 +45,10 @@ neighbourhood, it spreads staleness along dependencies, and it re-attaches ancho
 
 ### Why `:Anchor` is a node and not a relationship property
 
-The obvious model is `(:Lesson)-[:ABOUT {body_hash_at_write}]->(:Symbol)`. It fails because of the ingest sweep:
+The obvious model is `(:Lesson)-[:ABOUT {hash_at_write}]->(:Symbol)`. It fails because of the ingest sweep:
 `DETACH DELETE` on a symbol that disappeared takes the `ABOUT` edge with it, and the lesson silently loses its
 anchor. Putting the anchor in its own node (reification) means the sweep only cuts `(:Anchor)-[:ON]->`. The
-anchor survives with `fqn_at_write` and `body_hash_at_write`, so the lesson can be shown as `orphaned`. The anchor
+anchor survives with `fqn_at_write` and `hash_at_write`, so the lesson can be shown as `orphaned`. The anchor
 also keeps enough to be re-attached when the symbol reappears.
 
 Anchors are not `:Code`, so the sweep never touches them. Add a uniqueness constraint on `Anchor.id`.
@@ -78,7 +81,7 @@ OPTIONAL MATCH (a)-[:ON]->(t)
 RETURN a.id AS anchor, a.fqn_at_write AS fqn,
        CASE
          WHEN t IS NULL                          THEN 'orphaned'
-         WHEN t.body_hash <> a.body_hash_at_write THEN 'stale'
+         WHEN t.body_hash <> a.hash_at_write THEN 'stale'
          ELSE 'fresh'
        END AS status
 ```
@@ -93,7 +96,7 @@ longer hold. This is the multi-hop query that justifies using a graph.
 
 ```cypher
 MATCH (l:Lesson {state: 'active'})-[:ANCHORED]->(a:Anchor)-[:ON]->(s:Symbol)
-WHERE s.body_hash = a.body_hash_at_write                    // own anchor still fresh
+WHERE s.body_hash = a.hash_at_write                    // own anchor still fresh
 MATCH p = (s)-[:CALLS*1..2]->(c:Symbol)
 WHERE all(e IN relationships(p) WHERE e.confidence >= 0.9)  // proven edges only
   AND c.body_changed_at > l.created_at
@@ -108,11 +111,16 @@ drift alarms, and false alarms train agents to ignore the label.
 
 ### Re-anchoring after a rename or move
 
+As built: `body_hash` includes the definition line, so a rename always changes it, and the body-hash match below
+only catches **moves**. Renames are matched on `shape_hash`, the body with the symbol's own name masked. When the
+shape matches, re-anchoring carries the verification over and the anchor's hash follows the code
+(`lessons.reanchor_proposals`, `lessons.reanchor`).
+
 A symbol's id changes on a rename or a move to another file, so its anchor becomes `orphaned`. Try to recover it:
 
 ```cypher
 MATCH (a:Anchor) WHERE NOT EXISTS { MATCH (a)-[:ON]->() }
-MATCH (s:Symbol {repo: a.repo, body_hash: a.body_hash_at_write})
+MATCH (s:Symbol {repo: a.repo, body_hash: a.hash_at_write})
 WITH a, collect(s) AS cands
 WHERE size(cands) = 1                                       // only when unambiguous
 RETURN a.id, cands[0].fqn AS proposed
@@ -158,7 +166,7 @@ Ingest change: store `mtime` and `size` on `:File` next to `content_hash`.
   any neighbour within the hop window that has a lesson. Nothing else is checked. For the code an agent is
   currently reading, freshness is always current.
 - **Lazy results are read-time overlays.** A lazy tier-3 check computes current body hashes in memory and compares
-  them with `Anchor.body_hash_at_write`. It does not write to the code graph. The full re-index stays the only
+  them with `Anchor.hash_at_write`. It does not write to the code graph. The full re-index stays the only
   writer of code nodes and edges, so the sweep and the invariants keep a single owner. The re-index matters for
   keeping call edges current, but no longer matters for lesson freshness.
 
@@ -206,9 +214,14 @@ OPTIONAL MATCH (t)-[:CALLS]-(nb:Symbol)
 WITH l, a, t, hops, count(DISTINCT nb) AS degree
 RETURN l.id AS id, l.text AS text, l.kind AS kind, t.fqn AS via, hops,
        CASE WHEN hops = 0 THEN 1.0 ELSE (0.5 ^ hops) / log(2.0 + degree) END AS score,
-       CASE WHEN t.body_hash <> a.body_hash_at_write THEN 'stale' ELSE 'fresh' END AS status
+       CASE WHEN t.body_hash <> a.hash_at_write THEN 'stale' ELSE 'fresh' END AS status
 ORDER BY score DESC LIMIT $n
 ```
+
+As built, there's one more seeding rule, found by the mutation suite. A class's line span overlaps any edit to
+one of its methods, so the class would be seeded too, and walking from it pulls in everything that constructs it.
+Only the **innermost** touched symbols get the walk. Enclosing symbols contribute only the lessons anchored on
+them, at a fixed score of 0.5, shown as `inside <Class>`.
 
 `OWNS` (method to class) and `EXTENDS` are left out for now. Walking up to a class and back down reaches every
 sibling method, which is the same zig-zag problem. Add them back as their own case, for example "lessons anchored on
@@ -247,6 +260,94 @@ MCP write tools, kept separate from the read-only server so read-only stays prov
 Open question: should lesson text be embedded? jina-v2-base-code is a code model, and lesson text is English. Begin
 without vectors on lessons. Anchors carry most of the retrieval weight here, and adding a second embedding model
 breaks the one-model rule in the store.
+
+## Shared lessons across projects (planned, after phase 2's non-code anchors)
+
+Status: design only. Nothing here is built.
+
+### Why, and what can be shared
+
+Each project's store stays private by default. Some lessons belong to more than one project, though. A project
+that builds a command line tool may find a dangerous failure while testing it. Every other project that runs the
+tool should get that lesson too.
+
+Whether a lesson can be shared depends on its anchor:
+
+- **Symbol and file anchors stay local.** An fqn like `src/app/db.py::connect` means nothing outside its repo.
+- **Command, library and concept anchors can be shared.** These things exist in many projects at once. A consumer
+  project already has `:External` nodes for the libraries it calls, and will have `:Command` nodes for the
+  commands it runs, so a shared lesson has something to attach to there.
+
+**Publishing is re-anchoring, not copying.** A lesson found inside a tool's own code is anchored to an internal
+function, which no other project can see. Publishing it translates the anchor to the tool's public identity, the
+command or package name that consumers actually use. That's the only part of the tool other projects have in
+their graphs.
+
+### Where shared lessons live
+
+- One **commons store per machine** (for example `~/.relatehack/commons.rl`), separate from every project store. A
+  work machine and a home machine have different commons, so work and personal lessons never mix.
+- A project **advertises** chosen lessons to the commons. It never shares a whole store. The idea of agents
+  advertising chosen memory as shared comes from the author's arming-room project, which is credited as prior art.
+  The idea is borrowed; no code is.
+- The hook queries the project store and then the commons, and merges the results. Relate can't join two `.rl`
+  files in one query, so it's two short queries. Both are opened per call, as everywhere else. The commons query
+  is restricted to lessons whose anchors match the project's own `:External` and `:Command` nodes.
+
+### Publishing needs the user's explicit approval
+
+- It's never automatic. An agent may propose that a lesson be published. Publishing happens only after an explicit
+  yes from the user for that lesson, with a no available.
+- The approval is recorded on the published lesson: who approved it, when, from which source project, and the
+  original anchor.
+- Any future delegate allowed to approve on the user's behalf, such as a session supervisor, must be recorded as a
+  distinct approver. It would be opt-in per source, and is out of scope until then.
+- Unpublishing removes the lesson from the commons. Consumers then stop seeing it on their next hook call.
+
+### Shared lessons are untrusted input
+
+A shared lesson is text written by one agent that is then put into another agent's context, so it's a prompt
+injection path. A confused agent, or hostile content an agent read, could plant a bad lesson that sharing would
+spread.
+
+- The explicit-approval gate above is the main control.
+- Every shared pointer is labelled with its source project, so the consuming agent and the user can tell it
+  from a local lesson.
+- Each project chooses which sources it accepts, and `feedback wrong` from a consumer flags the lesson back to
+  the source for review.
+- Shared lesson text keeps the same 240-character pointer limit, and the hook presents it as a note about the
+  tool, never as an instruction.
+
+### Freshness of shared lessons: an identity ladder
+
+Code lessons go stale when a body hash changes. Shared lessons go stale when the **tool's identity** changes. Each
+published lesson records the identity it was verified against, and a consumer computes the identity it actually
+uses. A mismatch shows as `unverified for this version`, not `stale`: the lesson is probably still relevant,
+just not re-checked.
+
+The identity is the first rung of this ladder that's available:
+
+1. **A declared version.** Package metadata, a lockfile entry, or `tool --version`.
+2. **A commit.** The tool's git HEAD, plus a dirty flag if its working tree has uncommitted changes.
+3. **A surface hash**, for tools with no version and no repo. This is the graph-native rung. Take the tool's entry
+   point symbol and every in-repo symbol reachable from it over proven `CALLS` edges, sort their `body_hash`
+   values, and hash the sorted list. Only changes to code the command actually runs change the identity.
+4. **A file hash** of the executable, when there's no source at all.
+
+A hash of the whole folder (every file sorted by path, then hashed in order, as in the author's homelab drift
+check) is deterministic and cheap. Here it's the right *filter* but the wrong *identity*. A README edit or a new
+test would mark every shared lesson about the tool as unverified, the same over-sensitivity that makes
+file-level anchors weaker than symbol anchors. So it plays the role tiers 1–2 play in the lazy check. If the
+folder hash is unchanged, nothing changed and the stored identity holds. If it changed, compute the surface hash
+to see whether anything the command runs changed.
+
+### Open questions
+
+- How a consumer resolves a command it runs to the tool's source folder, to compute rungs 2–3. Options are an
+  explicit mapping recorded at publish time, or the tool's install location.
+- Whether concept lessons are ever shareable, given that concepts need the fixed vocabulary first.
+- Measuring it: a lesson learned in project A should prevent the same mistake in project B, as a judged
+  behaviour A/B like eval 3.
 
 ## Evaluation
 

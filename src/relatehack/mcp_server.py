@@ -2,6 +2,9 @@
 
 No tool takes Cypher, writes to the store, or summarises. Every row carries `path:start-end` so
 an agent can open the code itself. stdout belongs to the protocol; nothing here prints.
+
+The store is opened per call and closed again, never held: Relate locks a store per process, and a
+long-lived reader would block every lesson write and re-index while the agent runs (see env.py).
 """
 
 import argparse
@@ -36,7 +39,7 @@ Receiver-unknown calls like x.foo() stay Unresolved by design."""
 
 class Server:
     def __init__(self, store: str, embedder: str = "jina", roots: dict[str, Path] | None = None):
-        self.con = env.connect(store, read_only=True)
+        self.store = store
         self.embedder_name = embedder
         self._embedder = None
         self.roots = roots or {}
@@ -48,9 +51,13 @@ class Server:
         return self._embedder
 
     def rows(self, q: str, p: dict | None = None) -> list[dict]:
-        cur = self.con.cursor()
-        cur.execute(q, p or {})
-        return cur.fetchall()
+        try:
+            with env.store(self.store) as con:
+                cur = con.cursor()
+                cur.execute(q, p or {})
+                return cur.fetchall()
+        except env.StoreBusy as e:
+            raise ToolError(str(e)) from e
 
     def resolve(self, ref: str, repo: str | None) -> dict:
         """A symbol id, an fqn (path::scope), or a scope/name that matches exactly one symbol."""
@@ -114,8 +121,12 @@ def build(srv: Server) -> FastMCP:
             raise ToolError("k must be 1..50")
         if arm not in search.ARMS:
             raise ToolError(f"arm must be one of {search.ARMS}")
-        hits = search.search(srv.con.cursor(), query, embedder=None if arm == "lexical" else srv.embedder,
-                             repo=repo, k=k, arm=arm)
+        emb = None if arm == "lexical" else srv.embedder
+        try:
+            with env.store(srv.store) as con:
+                hits = search.search(con.cursor(), query, embedder=emb, repo=repo, k=k, arm=arm)
+        except env.StoreBusy as e:
+            raise ToolError(str(e)) from e
         return {"hits": [{"fqn": h.fqn, "kind": h.kind, "cite": h.cite(), "via": h.via} for h in hits]}
 
     @mcp.tool(annotations=READ, description="One symbol's fqn, kind, location, doc and edge counts. "
