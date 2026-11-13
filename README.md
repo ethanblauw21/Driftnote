@@ -19,6 +19,7 @@ Working, and being dogfooded:
 - MCP servers for the code graph (read-only) and for lessons (writes).
 
 Plan: `docs/roadmap.md`. Design: `docs/lessons-design.md`. Measured results and decisions: `docs/decisions.md`.
+What to keep doing while it is in use: `docs/upkeep.md`.
 
 ## Use it on your own repo with Claude Code
 
