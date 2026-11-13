@@ -317,6 +317,16 @@
   for_location, 1 hop`, including the one-way-walk lesson that test 2's edit missed.
 - The MCP schema card documents `kind: variable` and `READS`. Inspector: only the `schema` outputs changed.
 
+### 2026-11-13 (anchors survive branch switching)
+- **Switching branches orphaned lessons for good** (found dogfooding). A lesson on `_innermost_seeds` showed
+  `orphaned` although the function exists. An index run on a checkout without the symbol swept it, and its
+  anchor's `ON` edge went with it. When the code came back under the same id, nothing reconnected the anchor.
+  Ingest now reconnects every orphaned anchor whose exact `target_id` exists again. The id is a hash of
+  (repo, path, scope), so it's the same name in the same file. `hash_at_write` is untouched, so code that changed
+  meanwhile shows `stale`, never silently `fresh` (both tested). Ingest reports the count as `reconnected`.
+- The same test run also showed the dogfood session was on pre-#11 code: 98 tests, and no `read by` pointers on a
+  `FILE_Q` edit. PR #11 hadn't been merged.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Field types (`self.x = Cls()` in `__init__`, TS field annotations), and members of external bases, as Externals.

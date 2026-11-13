@@ -510,3 +510,27 @@ def test_changing_a_constant_drifts_lessons_on_its_readers(vworld):
     assert vworld.both(lid) == ("fresh", "drifted")
     with env.store(vworld.store) as con:
         assert L.freshness(con.cursor(), [lid])[lid]["drift"] == [{"dep": "config.py::LIMIT", "hops": 1}]
+
+
+# ---- branch switching (found dogfooding, 2026-11-13) ----------------------------------------
+
+def test_anchor_reconnects_when_its_code_comes_back(world):
+    """Index on a branch without the function (anchor cut), then back on one with it: same id, so reconnect."""
+    lid = world.remember("helper must stay pure", [HELPER])["id"]
+    original = (world.root / "pkg" / "util.py").read_text()
+    world.edit("pkg/util.py", "def helper(n):\n    return n\n", "")
+    world.index()
+    assert world.status(lid, live=False) == "orphaned"
+    (world.root / "pkg" / "util.py").write_text(original)  # `git switch` back
+    world.index()
+    assert world.status(lid, live=False) == "fresh"
+
+
+def test_reconnected_anchor_on_changed_code_is_stale_not_fresh(world):
+    lid = world.remember("helper must stay pure", [HELPER])["id"]
+    world.edit("pkg/util.py", "def helper(n):\n    return n\n", "")
+    world.index()
+    (world.root / "pkg" / "util.py").write_text((world.root / "pkg" / "util.py").read_text()
+                                                + "\n\ndef helper(n):\n    return n * 2\n")
+    world.index()
+    assert world.status(lid, live=False) == "stale"
