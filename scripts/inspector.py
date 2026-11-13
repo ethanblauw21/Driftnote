@@ -18,10 +18,13 @@ import sys
 import tempfile
 from pathlib import Path
 
+from relatehack.extract import _no_window
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "tests" / "inspector"
 BIN = Path(sys.executable).parent
-INSPECTOR = ["npx", "-y", "@modelcontextprotocol/inspector@2.8.0", "--cli"]
+# which() finds npx.cmd on Windows; CreateProcess won't resolve a bare "npx"
+INSPECTOR = [shutil.which("npx") or "npx", "-y", "@modelcontextprotocol/inspector@2.8.0", "--cli"]
 ENV = {**os.environ, "RELATE_TELEMETRY": "0", "DO_NOT_TRACK": "1"}
 
 READ_CASES = [  # (file stem, tool, args)
@@ -60,7 +63,8 @@ def inspector(server: list[str], env: dict, method: str, tool: str | None = None
         cmd += ["--tool-name", tool]
         for k, v in (args or {}).items():
             cmd += ["--tool-arg", f"{k}={v}"]
-    p = subprocess.run(cmd, capture_output=True, text=True, env=ENV, stdin=subprocess.DEVNULL, timeout=300)
+    p = subprocess.run(cmd, capture_output=True, text=True, env=ENV, stdin=subprocess.DEVNULL, timeout=300,
+                       **_no_window())
     try:
         return json.loads(p.stdout), p.returncode
     except json.JSONDecodeError:
