@@ -136,6 +136,19 @@ def cmd_feedback(args) -> int:
     return 0
 
 
+def cmd_eval_lessons(args) -> int:
+    from . import evallessons as E
+    since = E.parse_since(args.since)
+    calls = E.load_log(args.log, since, set(args.exclude_session or ()))
+    with env.store(args.store) as con:
+        reports = E.load_reports(con.cursor(), since)
+    res = E.run(calls, reports, window_s=args.window_min * 60)
+    print(E.render(res))
+    if args.save:
+        print(f"\nsaved {E.save(res, args.save)}")
+    return 0
+
+
 def cmd_supersede(args) -> int:
     root, _ = _ctx(args)
     with env.store(args.store, write=True) as con:
@@ -262,6 +275,14 @@ def main(argv: list[str] | None = None) -> int:
     fb.add_argument("--path", help="the file being changed when the lesson was shown")
     lesson_args(fb)
     fb.set_defaults(fn=cmd_feedback)
+    el = sub.add_parser("eval-lessons", help="eval 2: helped / not_applicable / wrong per pointer shown, by hops")
+    el.add_argument("--store", required=True)
+    el.add_argument("--log", default=".relatehack/hook.jsonl")
+    el.add_argument("--since", help="YYYY-MM-DD or YYYY-MM-DDTHH:MM, local time (e.g. skip scripted test runs)")
+    el.add_argument("--exclude-session", action="append", help="hook session id to leave out; repeatable")
+    el.add_argument("--window-min", type=float, default=120, help="max minutes from showing to report (default 120)")
+    el.add_argument("--save", help="write benchmarks/results/<name>.json and .md")
+    el.set_defaults(fn=cmd_eval_lessons)
     su = sub.add_parser("supersede", help="replace a lesson with a corrected one")
     su.add_argument("id")
     su.add_argument("text")
