@@ -116,6 +116,19 @@ also records an `outcome`: `ok`, `busy` (the store was locked, so nothing was sh
 is the raw material for eval 2 (`docs/lessons-design.md`). It shows which pointers were noise, which were missing,
 and whether 2-hop caller lessons earn their place.
 
+### Eval 2
+
+```
+.venv/Scripts/relatehack eval-lessons --store .relatehack/graph.rl --since 2026-11-14 --save eval2-<name>
+```
+
+This joins each feedback report to the showing it was about: the latest earlier showing of that lesson within two
+hours, preferring the same session and then the same path. It then counts helped, not applicable, wrong and
+unreported per pointer, split by hops and direction. The `0-hop baseline` row is what a hook without the graph walk
+would have shown; `added by graph walk` is what the walk contributed, including noise. Use `--since` or
+`--exclude-session` to leave scripted test runs out. Unreported is not unhelpful: the numbers only mean something
+if agents send feedback when a lesson is shown.
+
 ## Known limits (2026-11-12)
 
 - Only `.py` and `.ts`/`.tsx` files are indexed. A lesson can't anchor to a JSON, YAML or Markdown file yet; that
