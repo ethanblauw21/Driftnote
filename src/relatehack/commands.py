@@ -28,6 +28,25 @@ _INNER = {"bash": "bash", "sh": "bash", "zsh": "bash", "dash": "bash", "pwsh": "
           "powershell": "powershell", "cmd": "cmd"}
 _STRIP = (".exe", ".cmd", ".bat", ".com")
 MAX_DEPTH = 3
+# PowerShell's built-in aliases (5.1 and 7). An invocation of an alias also counts as its cmdlet, so a lesson on
+# cmd:where-object matches `? Name`, and one on cmd:curl still matches what Windows PowerShell 5.1 runs as
+# Invoke-WebRequest.
+PS_ALIASES = {
+    "?": "where-object", "where": "where-object", "%": "foreach-object", "foreach": "foreach-object",
+    "ft": "format-table", "fl": "format-list", "fw": "format-wide", "gci": "get-childitem", "ls": "get-childitem",
+    "dir": "get-childitem", "gc": "get-content", "cat": "get-content", "type": "get-content",
+    "cd": "set-location", "sl": "set-location", "chdir": "set-location", "pwd": "get-location",
+    "gl": "get-location", "echo": "write-output", "write": "write-output", "cp": "copy-item", "copy": "copy-item",
+    "cpi": "copy-item", "mv": "move-item", "move": "move-item", "mi": "move-item", "rm": "remove-item",
+    "del": "remove-item", "erase": "remove-item", "ri": "remove-item", "rd": "remove-item", "rmdir": "remove-item",
+    "ni": "new-item", "iwr": "invoke-webrequest", "curl": "invoke-webrequest", "wget": "invoke-webrequest",
+    "irm": "invoke-restmethod", "iex": "invoke-expression", "gps": "get-process", "ps": "get-process",
+    "kill": "stop-process", "spps": "stop-process", "sleep": "start-sleep", "select": "select-object",
+    "sort": "sort-object", "gm": "get-member", "measure": "measure-object", "cls": "clear-host",
+    "clear": "clear-host", "gcm": "get-command", "ipmo": "import-module", "start": "start-process",
+    "saps": "start-process", "gsv": "get-service", "gi": "get-item", "gp": "get-itemproperty",
+    "tee": "tee-object", "man": "get-help", "help": "get-help", "icm": "invoke-command", "gal": "get-alias",
+}
 
 
 @dataclass
@@ -35,6 +54,10 @@ class Invocation:
     name: str
     args: list[str] = field(default_factory=list)
     shell: str = "bash"
+    also: list[str] = field(default_factory=list)  # other names it runs as: a PowerShell alias's cmdlet
+
+    def names(self) -> list[str]:
+        return [self.name, *self.also]
 
 
 def norm(prog: str) -> str:
@@ -160,7 +183,8 @@ def invocations(text: str, shell: str = "bash", _depth: int = 0) -> list[Invocat
         name, args = norm(toks[i]), toks[i + 1:]
         if not name or name.startswith(("(", "{", "$", "@")):
             continue
-        out.append(Invocation(name, args, shell))
+        also = [PS_ALIASES[name]] if shell == "powershell" and name in PS_ALIASES else []
+        out.append(Invocation(name, args, shell, also))
         inner = _INNER.get(name)
         if inner and _depth < MAX_DEPTH:
             out += _inner(inner, args, _depth)

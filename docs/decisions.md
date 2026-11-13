@@ -362,6 +362,17 @@
   137 pass. Tests run with `RELATEHACK_USER_STORE=off`, and so does the Inspector script, so neither touches a real
   machine store.
 
+- Dogfooding on Windows (measured): command lessons showed before `npx` in both the Bash and the PowerShell
+  tool. Hook times were 37.9 ms and 46.2 ms (hook.jsonl, in-process time only, without Python start-up). The tool
+  name `PowerShell` and its `command` field are now confirmed.
+- Found the same day: re-running setup after the matcher grew `Bash|PowerShell` left the old
+  `Read|Edit|MultiEdit|Write` group in place, with the same command, so every Read and Edit showed its lessons
+  twice. `_ensure_hook` now treats our entry under any other matcher as stale.
+- PowerShell aliases (`?`, `%`, `ft`, `gci`, `ls`, `curl`, ...) also count as their cmdlets. The parser was right
+  to see `?` and `ft` inside a `-Command`, since they run there, but a lesson on `cmd:where-object` missed `? Name`.
+  A PowerShell `curl` matches lessons on `cmd:curl` and on `cmd:invoke-webrequest`, which is the classic 5.1
+  trap.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Field types (`self.x = Cls()` in `__init__`, TS field annotations), and members of external bases, as Externals.

@@ -204,6 +204,15 @@ def test_rerunning_setup_replaces_a_broken_hook_entry(tmp_path):
     cmds = [h["command"] for g in pre for h in g["hooks"]]
     assert broken not in cmds and sum("relatehack-hook" in c for c in cmds) == 1
     assert {"matcher": "Bash", "hooks": []} in pre  # the user's own group is left alone
+    # Same command under an older matcher (setup before Bash|PowerShell was added): replaced, not duplicated.
+    s = json.loads((root / ".claude" / "settings.local.json").read_text())
+    mine = next(g for g in s["hooks"]["PreToolUse"] if g.get("matcher") == setup_claude.MATCHER)
+    s["hooks"]["PreToolUse"].append({"matcher": "Read|Edit|MultiEdit|Write", "hooks": [dict(mine["hooks"][0])]})
+    (root / ".claude" / "settings.local.json").write_text(json.dumps(s))
+    setup_claude.setup(root, index=False)
+    pre = json.loads((root / ".claude" / "settings.local.json").read_text())["hooks"]["PreToolUse"]
+    ours = [g["matcher"] for g in pre for h in g["hooks"] if "relatehack-hook" in h["command"]]
+    assert ours == [setup_claude.MATCHER]
 
 
 def test_reindex_accepts_a_string_root(repo):

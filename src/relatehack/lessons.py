@@ -606,11 +606,11 @@ def for_command(cur, repo: str, invs: list, ctx: dict, n: int = 5) -> list[Point
     if not invs:
         return []
     out: dict[str, Pointer] = {}
-    for r in _rows(cur, COMMAND_Q, {"repo": repo, "names": sorted({i.name for i in invs})}):
+    for r in _rows(cur, COMMAND_Q, {"repo": repo, "names": sorted({n for i in invs for n in i.names()})}):
         if r["id"] in out:
             continue
         for inv in invs:
-            if inv.name == r["command"] and commands.args_match(r["args"] or [], inv.args) \
+            if r["command"] in inv.names() and commands.args_match(r["args"] or [], inv.args) \
                     and commands.where_matches(r["where"], {**ctx, "shell": inv.shell}):
                 via = r["ref"][4:] + (f" ({r['where'].replace(',', ', ')})" if r["where"] else "")
                 out[r["id"]] = Pointer(id=r["id"], kind=r["kind"], text=r["text"], status="fresh", via=via, hops=0,

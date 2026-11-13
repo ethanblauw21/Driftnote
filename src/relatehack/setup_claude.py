@@ -64,12 +64,15 @@ def _cmd(exe: str, *args: str, platform: str | None = None) -> str:
 
 def _ensure_hook(hooks: dict, event: str, matcher: str | None, command: str) -> bool:
     groups = hooks.setdefault(event, [])
-    # Drop relatehack hook entries written by an earlier setup that differ from this one (a moved venv, or
-    # the broken Windows quoting), so re-running setup repairs settings instead of stacking duplicates.
+    # Drop relatehack hook entries written by an earlier setup that differ from this one (a moved venv, the
+    # broken Windows quoting, or an older matcher), so re-running setup repairs settings instead of stacking
+    # duplicates. The matcher counts: when it grew Bash|PowerShell, the old Read|Edit group kept the same
+    # command and every Read showed its lessons twice (found dogfooding, 2026-11-13).
     kept = []
     for g in groups:
         hs = g.get("hooks", [])
-        mine_stale = [h for h in hs if "relatehack-hook" in h.get("command", "") and h.get("command") != command]
+        mine_stale = [h for h in hs if "relatehack-hook" in h.get("command", "")
+                      and (h.get("command") != command or g.get("matcher") != matcher)]
         if mine_stale:
             g["hooks"] = [h for h in hs if h not in mine_stale]
             if not g["hooks"]:
