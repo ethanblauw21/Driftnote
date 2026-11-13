@@ -99,7 +99,7 @@ def _ctx(args):
 def cmd_remember(args) -> int:
     root, repo = _ctx(args)
     with env.store(args.store, write=True) as con:
-        out = L.remember(con, repo, args.text, args.anchor, args.kind, args.polarity, args.body or "")
+        out = L.remember(con, repo, args.text, args.anchor, args.kind, args.polarity, args.body or "", root=root)
     print(json.dumps(out))
     return 0
 
@@ -136,8 +136,9 @@ def cmd_feedback(args) -> int:
 
 
 def cmd_supersede(args) -> int:
+    root, _ = _ctx(args)
     with env.store(args.store, write=True) as con:
-        print(json.dumps(L.supersede(con, args.id, args.text, args.anchor or None, body=args.body or "")))
+        print(json.dumps(L.supersede(con, args.id, args.text, args.anchor or None, body=args.body or "", root=root)))
     return 0
 
 
@@ -176,7 +177,7 @@ def cmd_import(args) -> int:
     root, repo = _ctx(args)
     recs = [json.loads(line) for line in Path(args.file).read_text(encoding="utf-8").splitlines() if line.strip()]
     with env.store(args.store, write=not args.dry_run) as con:
-        print(json.dumps(L.import_(con, repo, recs, dry_run=args.dry_run), indent=2))
+        print(json.dumps(L.import_(con, repo, recs, dry_run=args.dry_run, root=root), indent=2))
     return 0
 
 
@@ -265,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     su.add_argument("text")
     su.add_argument("--anchor", "-a", action="append")
     su.add_argument("--body")
-    lesson_args(su, need_repo=False)
+    lesson_args(su)
     su.set_defaults(fn=cmd_supersede)
     ra = sub.add_parser("reanchor", help="list (or --apply) re-anchor proposals, or move one anchor")
     ra.add_argument("anchor_id", nargs="?")

@@ -191,6 +191,13 @@
   file, so no tool connects to `Server.rows`, where the lesson is anchored. A dogfood task that should have
   surfaced it didn't. Next: resolve calls through type-annotated parameters, including those of enclosing
   functions.
+- **Lessons written right after a fix were born stale** (found dogfooding). `remember` snapshotted the *index's*
+  body hash, but a lesson is usually written just after its code changed and before the next re-index. Given the
+  repo root (the MCP tools, the CLI, import and setup all pass it), `remember` now fingerprints each anchor from the
+  working tree when the file differs from the index. It refuses an anchor whose symbol is gone from the working
+  tree, or hidden by a syntax error.
+- `export-lessons` sorts anchors, because `collect()` order isn't stable and every re-export churned the seed file.
+  `hook.reindex` accepts a string root.
 - `setup-claude` now puts `.relatehack/` and `settings.local.json` in `.git/info/exclude`, so other repos (work repos
   in particular) can't commit them.
 

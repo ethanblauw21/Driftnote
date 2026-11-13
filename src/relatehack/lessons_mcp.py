@@ -46,8 +46,8 @@ def build(ctx: Ctx) -> FastMCP:
         "Reinforces an existing lesson instead of duplicating it."))
     def remember(text: str, anchors: list[str], kind: str = "pitfall", polarity: str = "dont", body: str = "",
                  session: str | None = None) -> dict:
-        return ctx.run(lambda con: L.remember(con, ctx.repo, text, anchors, kind, polarity, body, session),
-                       write=True)
+        return ctx.run(lambda con: L.remember(con, ctx.repo, text, anchors, kind, polarity, body, session,
+                                              root=ctx.root), write=True)
 
     @mcp.tool(annotations=READ, description=(
         "Lessons relevant to a file and line range: on the code itself, on its callers and callees up to 2 "
@@ -88,7 +88,8 @@ def build(ctx: Ctx) -> FastMCP:
         "Replace a lesson with a corrected one. anchors default to the old lesson's current targets."))
     def supersede(id: str, text: str, anchors: list[str] | None = None, kind: str | None = None, body: str = "",
                   session: str | None = None) -> dict:
-        return ctx.run(lambda con: L.supersede(con, id, text, anchors, kind, body, session), write=True)
+        return ctx.run(lambda con: L.supersede(con, id, text, anchors, kind, body, session, root=ctx.root),
+                       write=True)
 
     @mcp.tool(annotations=READ, description=(
         "Orphaned lessons whose code was moved or renamed, with the symbol each should move to."))
