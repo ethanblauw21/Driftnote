@@ -160,3 +160,19 @@ def test_setup_claude_is_idempotent_and_keeps_existing_settings(tmp_path):
     assert s["env"]["RELATEHACK_REPO"] == "fx" and s["env"]["RELATEHACK_STORE"].endswith("graph.rl")
     assert "reindex" in s["hooks"]["Stop"][0]["hooks"][0]["command"]
     assert setup(root)["settings_changed"] is False
+
+
+def test_setup_claude_keeps_its_files_out_of_git_without_touching_gitignore(tmp_path):
+    from relatehack.setup_claude import setup
+    root = tmp_path / "work"
+    shutil.copytree(FIXTURE, root, ignore=shutil.ignore_patterns("expected.json"))
+    git = lambda *a: subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, check=True)
+    git("init", "-q")
+    (root / ".gitignore").write_text("node_modules/\n")
+    setup(root)
+    setup(root)  # idempotent: no duplicate exclude lines
+    status = git("status", "--porcelain", "--untracked-files=all").stdout
+    assert ".relatehack" not in status and "settings.local.json" not in status
+    assert (root / ".gitignore").read_text() == "node_modules/\n"
+    exclude = (root / ".git" / "info" / "exclude").read_text()
+    assert exclude.count(".relatehack/") == 1

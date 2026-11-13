@@ -29,7 +29,9 @@ They register:
 
 Restart Claude Code in the repo afterwards.
 
-`.relatehack/` and `.claude/settings.local.json` are gitignored.
+Setup also adds `.relatehack/` and `.claude/settings.local.json` to the repo's `.git/info/exclude`. That's git's
+local ignore list: it's never committed, and the repo's `.gitignore` isn't touched. So lessons and the hook log
+can't be committed by accident in any repo, including work repos.
 
 ## What you'll see
 

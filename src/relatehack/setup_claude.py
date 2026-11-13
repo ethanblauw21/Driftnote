@@ -4,6 +4,8 @@ It indexes the repo (no embeddings) into .relatehack/graph.rl and merges into .c
   env    RELATEHACK_STORE / _REPO / _ROOT / _HOOK_LOG, with this machine's absolute paths
   hooks  PreToolUse on Read|Edit|MultiEdit|Write -> `relatehack-hook claude-code` (lesson pointers)
          Stop -> `relatehack-hook reindex` (new code becomes anchorable, drift becomes visible)
+Both are added to the repo's .git/info/exclude (git's local, uncommitted ignore list), so they can't be
+committed by accident in a repo whose .gitignore doesn't cover them.
 settings.local.json is Claude Code's per-machine, uncommitted settings file. Existing keys and hooks are
 kept; running setup twice changes nothing. MCP servers are registered with `claude mcp add`, which the
 command prints rather than runs.
@@ -17,6 +19,32 @@ import sys
 from pathlib import Path
 
 MATCHER = "Read|Edit|MultiEdit|Write"
+# Per-machine files that must never be committed to the repo being set up. They go in .git/info/exclude,
+# git's local ignore list, so the repo's own .gitignore is left untouched.
+LOCAL_ONLY = (".relatehack/", ".claude/settings.local.json")
+
+
+def _exclude_locally(root: Path) -> str | None:
+    """Add LOCAL_ONLY to the repo's .git/info/exclude. Returns the exclude file's path, or None outside git."""
+    kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+    try:
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "--git-path", "info/exclude"],
+                             capture_output=True, text=True, stdin=subprocess.DEVNULL, check=True, timeout=10, **kw)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    path = Path(out.stdout.strip())
+    if not path.is_absolute():
+        path = root / path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    have = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    missing = [p for p in LOCAL_ONLY if p not in have]
+    if missing:
+        with open(path, "a", encoding="utf-8") as f:
+            if have and have[-1].strip():
+                f.write("\n")
+            f.write("# relatehack setup-claude: per-machine lesson store, hook log, local settings\n")
+            f.write("".join(m + "\n" for m in missing))
+    return str(path)
 
 
 def _exe(name: str) -> Path:
@@ -49,6 +77,7 @@ def setup(root: Path, repo: str | None = None, store: str | None = None, index: 
     store_path = Path(store).resolve() if store else root / ".relatehack" / "graph.rl"
     store_path.parent.mkdir(parents=True, exist_ok=True)
     log = store_path.parent / "hook.jsonl"
+    excluded = _exclude_locally(root)
 
     indexed = None
     if index:
@@ -88,5 +117,6 @@ def setup(root: Path, repo: str | None = None, store: str | None = None, index: 
            # find_symbol's default vector arm needs embeddings (`relatehack index ... --embedder jina`);
            # callers, callees, blast_radius, symbol and source work on the plain index.
            f"claude mcp add --scope local relatehack-code -e RELATEHACK_STORE={store_path} -- {_exe('relatehack-mcp')}"]
-    return {"repo": repo, "store": str(store_path), "indexed": indexed, "settings": str(settings_path),
+    return {"repo": repo, "store": str(store_path), "indexed": indexed, "git_excluded_in": excluded,
+            "settings": str(settings_path),
             "settings_changed": changed, "mcp_commands": mcp}
