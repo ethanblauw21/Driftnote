@@ -16,7 +16,7 @@ import os
 import shlex
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 MATCHER = "Read|Edit|MultiEdit|Write"
 # Per-machine files that must never be committed to the repo being set up. They go in .git/info/exclude,
@@ -52,15 +52,30 @@ def _exe(name: str) -> Path:
     return bin_dir / (name + (".exe" if sys.platform == "win32" else ""))
 
 
-def _cmd(*parts: str) -> str:
-    """A hook command string for the current OS shell."""
-    if sys.platform == "win32":
-        return " ".join(f'"{p}"' if " " in p else p for p in parts)
-    return " ".join(shlex.quote(p) for p in parts)
+def _cmd(exe: str, *args: str, platform: str | None = None) -> str:
+    """A hook command string. On Windows, Claude Code runs hook commands through Git Bash, which treats `\\`
+    as an escape: `C:\\Users\\x\\y.exe` arrives as `C:Usersxy.exe` (found dogfooding, 2026-11-13). So the
+    executable is written with forward slashes and double quotes, which Git Bash, cmd and PowerShell all
+    accept."""
+    if (platform or sys.platform) == "win32":
+        return " ".join([f'"{PureWindowsPath(exe).as_posix()}"', *args])
+    return " ".join(shlex.quote(p) for p in (exe, *args))
 
 
 def _ensure_hook(hooks: dict, event: str, matcher: str | None, command: str) -> bool:
     groups = hooks.setdefault(event, [])
+    # Drop relatehack hook entries written by an earlier setup that differ from this one (a moved venv, or
+    # the broken Windows quoting), so re-running setup repairs settings instead of stacking duplicates.
+    kept = []
+    for g in groups:
+        hs = g.get("hooks", [])
+        mine_stale = [h for h in hs if "relatehack-hook" in h.get("command", "") and h.get("command") != command]
+        if mine_stale:
+            g["hooks"] = [h for h in hs if h not in mine_stale]
+            if not g["hooks"]:
+                continue  # the group held only our stale entry; anything else stays as the user wrote it
+        kept.append(g)
+    groups[:] = kept
     for g in groups:
         if g.get("matcher") == matcher and any(h.get("command") == command for h in g.get("hooks", [])):
             return False

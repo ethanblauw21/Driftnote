@@ -176,3 +176,28 @@ def test_setup_claude_keeps_its_files_out_of_git_without_touching_gitignore(tmp_
     assert (root / ".gitignore").read_text() == "node_modules/\n"
     exclude = (root / ".git" / "info" / "exclude").read_text()
     assert exclude.count(".relatehack/") == 1
+
+
+def test_windows_hook_command_survives_git_bash():
+    from relatehack.setup_claude import _cmd
+    c = _cmd(r"C:\Users\dev\Documents\relate Hack\.venv\Scripts\relatehack-hook.exe", "claude-code", platform="win32")
+    assert c == '"C:/Users/dev/Documents/relate Hack/.venv/Scripts/relatehack-hook.exe" claude-code'
+    # Git Bash word-splits it into exactly the path and the mode, with no backslash escapes eaten.
+    words = subprocess.run(["bash", "-c", 'printf "%s\\n" ' + c], capture_output=True, text=True).stdout.splitlines()
+    assert words == ["C:/Users/dev/Documents/relate Hack/.venv/Scripts/relatehack-hook.exe", "claude-code"]
+
+
+def test_rerunning_setup_replaces_a_broken_hook_entry(tmp_path):
+    from relatehack import setup_claude
+    root = tmp_path / "fx"
+    shutil.copytree(FIXTURE, root, ignore=shutil.ignore_patterns("expected.json"))
+    (root / ".claude").mkdir()
+    broken = r"C:\Users\dev\Documents\relateHackProj\.venv\Scripts\relatehack-hook.exe claude-code"
+    (root / ".claude" / "settings.local.json").write_text(json.dumps({"hooks": {
+        "PreToolUse": [{"matcher": "Read|Edit|MultiEdit|Write", "hooks": [{"type": "command", "command": broken}]},
+                       {"matcher": "Bash", "hooks": []}]}}))
+    setup_claude.setup(root)
+    pre = json.loads((root / ".claude" / "settings.local.json").read_text())["hooks"]["PreToolUse"]
+    cmds = [h["command"] for g in pre for h in g["hooks"]]
+    assert broken not in cmds and sum("relatehack-hook" in c for c in cmds) == 1
+    assert {"matcher": "Bash", "hooks": []} in pre  # the user's own group is left alone
