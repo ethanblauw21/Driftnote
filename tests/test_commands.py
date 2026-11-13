@@ -208,3 +208,17 @@ def test_agents_write_to_the_project_and_only_the_user_promotes(tmp_path, monkey
     assert [x["id"] for x in call("list_lessons", scope="machine")["lessons"]] == [mid]
     new = call("supersede", id=mid, text="Set-ExecutionPolicy: use -Scope Process, never LocalMachine")
     assert call("lesson", id=new["id"])["supersedes"] == [mid]
+
+
+def test_powershell_aliases_count_as_their_cmdlets(store):
+    invs = C.invocations('powershell -Command "Get-CimInstance Win32_Process | ? Name -eq x | ft"', "bash")
+    assert [(i.name, i.also) for i in invs] == [("powershell", []), ("get-ciminstance", []),
+                                                ("?", ["where-object"]), ("ft", ["format-table"])]
+    assert C.invocations("ls -la", "bash")[0].also == []  # bash ls is just ls
+    with env.store(store, write=True) as con:
+        wo = L.remember(con, "m", "Where-Object on 5.1 can't take -Not without a property", ["cmd:where-object"])["id"]
+        curl = L.remember(con, "m", "in Windows PowerShell 5.1, curl is Invoke-WebRequest: use curl.exe",
+                          ["cmd:curl"], where=["shell:powershell"])["id"]
+    assert [p.id for p in _for(store, "m", "gps | ? CPU", WIN, shell="powershell")] == [wo]
+    assert [p.id for p in _for(store, "m", "curl https://x", WIN, shell="powershell")] == [curl]
+    assert _for(store, "m", "curl https://x", WIN) == []  # in bash, curl is curl
