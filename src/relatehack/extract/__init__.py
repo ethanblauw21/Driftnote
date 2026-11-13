@@ -180,6 +180,7 @@ class _Resolver:
         self.scopes: dict[str, dict[str, Sym]] = {f.path: {s.scope: s for s in f.symbols} for f in facts}
         self.by_name: dict[str, list[tuple[str, Sym]]] = {}
         self.bases: dict[tuple[str, str], list[Ref]] = {}
+        self.var_types = {f.path: f.var_types for f in facts}
         for f in facts:
             for s in f.symbols:
                 self.by_name.setdefault(s.name, []).append((f.path, s))
@@ -258,6 +259,10 @@ class _Resolver:
                 if found is not None:
                     return self._symbol(*found), "self", True, 0.9
             return self._unresolved(ref.target), "unresolved", False, 0.0
+        if len(parts) == 2 and ref.from_scope:
+            typed = self._typed(f, ref, head, parts[1])
+            if typed is not None:
+                return typed
         # enclosing scopes, innermost first, then module level
         if ref.from_scope:
             scope_parts = ref.from_scope.split(".")
@@ -288,6 +293,33 @@ class _Resolver:
         if len(cands) == 1:
             return self._symbol(*cands[0]), "name", False, FLOOR
         return self._unresolved(ref.target), "unresolved", False, 0.0
+
+    def _typed(self, f: FileFacts, ref: Ref, var: str, attr: str) -> tuple[dict, str, bool, float] | None:
+        """`var.attr()` where `var` is a parameter or local with an explicit annotation, in this function or an
+        enclosing one (closures: tools nested in `build(srv: Server)` calling `srv.rows`). The annotated name
+        must itself resolve with proof (not the bare-name guess) to an in-repo class or interface that defines
+        or inherits `attr`, or to an External. Confidence 0.9, like `self.x`. Anything less returns None and
+        resolution carries on as before, so an unknown receiver still stays Unresolved."""
+        scope_parts = ref.from_scope.split(".")
+        for i in range(len(scope_parts), 0, -1):
+            prefix = ".".join(scope_parts[:i])
+            owner = self.scopes[f.path].get(prefix)
+            if owner is not None and owner.kind == "class":
+                continue
+            ty = self.var_types[f.path].get(prefix, {}).get(var)
+            if ty is None:
+                continue
+            t, _, resolved, conf = self.resolve(f, Ref("CALLS", prefix, ty, ref.line, ref.class_scope))
+            if not resolved or conf < 0.9:
+                return None
+            if t["label"] == "External":
+                return self._external(t["specifier"], f"{t['name']}.{attr}"), "typed", True, 0.9
+            if t["label"] == "Symbol" and self.scopes[t["path"]][t["scope"]].kind in ("class", "interface"):
+                found = self.member(t["path"], t["scope"], attr)
+                if found is not None:
+                    return self._symbol(*found), "typed", True, 0.9
+            return None
+        return None
 
     def _top_level(self, path: str, s: Sym) -> bool:
         parent = self.scopes[path].get(s.parent) if s.parent else None

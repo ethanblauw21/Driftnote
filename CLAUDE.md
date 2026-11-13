@@ -67,7 +67,11 @@ Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent ho
   - Library and builtin calls go to `:External` nodes.
   - Everything else is an `:Unresolved` node. The bare-name fallback is the exception: it gives confidence 0.5
     and `resolved=false`.
-  - Receiver-unknown `x.foo()` stays unresolved by design.
+  - `x.foo()` resolves when `x` is a parameter or local with an explicit annotation (`x: Cls`), in this function
+    or an enclosing one, and `Cls` resolves with proof to an in-repo class or interface that defines or
+    inherits `foo` (confidence 0.9, `via: typed`), or to an External. Otherwise the receiver is unknown and
+    the call stays unresolved by design: types are not inferred from constructor calls (`e = Engine()`), as
+    `py_basic` and `ts_basic` specify.
 - **Identity.** Every code node carries the `:Code` super-label with a unique `id`, so edge loads match both ends
   without knowing their kind.
   - A symbol's id is a hash of (repo, path, scope), so it survives an edit.

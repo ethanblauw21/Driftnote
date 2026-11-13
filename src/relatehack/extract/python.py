@@ -4,7 +4,7 @@ import tree_sitter_python
 from tree_sitter import Language, Node, Parser
 
 from ..hashing import body_hash, content_hash, normalize
-from .model import Binding, FileFacts, Ref, Sym
+from .model import Binding, FileFacts, Ref, Sym, simple_type
 
 LANG = Language(tree_sitter_python.language())
 
@@ -71,6 +71,11 @@ class _Walker:
             return
         if t == "call":
             self.facts.refs.append(Ref("CALLS", scope, dotted(node.child_by_field_name("function")), node.start_point[0] + 1, cls))
+        elif t == "assignment" and scope in self.facts.var_types:  # `cur: Cursor = ...` inside a function
+            ann, left = node.child_by_field_name("type"), node.child_by_field_name("left")
+            ty = simple_type(_text(ann)) if ann is not None else None
+            if ty and left is not None and left.type == "identifier":
+                self.facts.var_types[scope][_text(left)] = ty
         elif t == "import_statement":
             self._import(node)
             return
@@ -102,6 +107,15 @@ class _Walker:
                     self.visit(b, scope, cls, in_class)
             self.walk(body, full, full, True)
         else:
+            types = self.facts.var_types.setdefault(full, {})
+            for p in (node.child_by_field_name("parameters") or node).named_children:
+                if p.type not in ("typed_parameter", "typed_default_parameter"):
+                    continue
+                pname = p.child_by_field_name("name") or next((c for c in p.named_children if c.type == "identifier"), None)
+                ann = p.child_by_field_name("type")
+                ty = simple_type(_text(ann)) if ann is not None else None
+                if pname is not None and pname.type == "identifier" and ty:
+                    types[_text(pname)] = ty
             for field in ("parameters", "return_type"):
                 part = node.child_by_field_name(field)
                 if part is not None:

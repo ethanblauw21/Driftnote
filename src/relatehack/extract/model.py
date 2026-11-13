@@ -1,6 +1,29 @@
 """What a language front-end reports about one file, before cross-file resolution."""
 
+import re
 from dataclasses import dataclass, field
+
+_NULLISH = ("None", "null", "undefined")
+_DOTTED = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*")
+
+
+def simple_type(text: str) -> str | None:
+    """An annotation reduced to one class name, or None when it isn't one. `Server`, `'Server'`, `Server | None`,
+    `Optional[Server]`, `?: Server | undefined` and `Store<T>` give `Server`/`Store`; unions of two real types,
+    callables and object or tuple types give None. Only annotations the code states are used; nothing is
+    inferred (see docs/decisions.md, typed receivers)."""
+    s = text.strip().lstrip(":").strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in "'\"":
+        s = s[1:-1].strip()
+    m = re.fullmatch(r"Optional\[(.+)\]", s)
+    if m:
+        s = m.group(1).strip()
+    parts = [p.strip() for p in s.split("|")]
+    parts = [p for p in parts if p not in _NULLISH]
+    if len(parts) != 1:
+        return None
+    s = re.sub(r"\s*[\[<].*[\]>]$", "", parts[0])  # generic arguments: Base[T], Store<T>
+    return s if _DOTTED.fullmatch(s) else None
 
 
 @dataclass
@@ -48,3 +71,5 @@ class FileFacts:
     refs: list[Ref] = field(default_factory=list)
     default_export: str | None = None  # TS: scope of the `export default` symbol
     parse_error: bool = False  # tree-sitter recovered from a syntax error: symbols after it may be missing
+    # function scope -> {parameter or local variable: annotated class name}, from explicit annotations only
+    var_types: dict[str, dict[str, str]] = field(default_factory=dict)
