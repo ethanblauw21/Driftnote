@@ -57,3 +57,34 @@ def constructed():
 
 def not_imported(w: "Widget"):
     return w.spin()  # Widget exists in other.py but isn't imported here, so nothing proves which class it is
+
+
+def make_store():
+    return Store()
+
+
+def reassigned():
+    e = Store()
+    e = Child()
+    return e.rows("r")  # bound twice: which class it holds here isn't known
+
+
+def from_factory():
+    e = make_store()
+    return e.rows("f")  # a factory function's result has no stated type
+
+
+def shadowed(srv: Store):
+    def inner():
+        srv = make_store()
+        return srv.rows("s")  # the inner binding hides the annotated parameter
+
+    return inner
+
+
+def shadowed_by_name(srv: Store, other):
+    def inner():
+        srv = other
+        return srv.rows("a")  # a plain rebinding hides the annotated parameter too
+
+    return inner
