@@ -248,6 +248,16 @@ def test_two_hop_callee_is_reached_from_start(world):
     assert (got[on_fail].dir, got[on_fail].hops) == ("callee", 2)
 
 
+def test_overriding_method_surfaces_the_base_method_lesson_at_one_hop(world):
+    world.edit("pkg/core.py", "    def step(self):", "    def fail(self):\n        return None\n\n    def step(self):")
+    world.index()
+    on_fail = world.remember("fail raises ValueError, not RuntimeError", [FAIL])["id"]
+    override = "pkg/core.py::Engine.fail"
+    got = {p.id: p for p in world.pointers("pkg/core.py", _lines(world, override))}
+    assert (got[on_fail].dir, got[on_fail].hops) == ("overrides", 1)
+    assert got[on_fail].line().startswith(f"{on_fail}  pitfall  [fresh; overrides Base.fail, 1 hop]")
+
+
 def test_whole_file_read_returns_only_lessons_anchored_in_the_file(world):
     on_start = world.remember("start must call step before helper", [START])["id"]
     world.remember("fail raises ValueError, not RuntimeError", [FAIL])
