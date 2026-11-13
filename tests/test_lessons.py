@@ -425,3 +425,35 @@ def test_export_sorts_anchors_so_reexports_do_not_churn(world):
     world.remember("start and make both build an Engine", [START, MAKE])
     with env.store(world.store) as con:
         assert L.export(con.cursor(), "fx")[0]["anchors"] == sorted([START, MAKE])
+
+
+# ---- helped re-verifies (found dogfooding, 2026-11-13) -------------------------------------
+
+def test_helped_reverifies_a_stale_lesson_against_the_current_code(world):
+    lid = world.remember("start must call step before helper", [START])["id"]
+    world.edit("pkg/core.py", "return helper(1)", "return helper(2)")
+    assert world.status(lid) == "stale"
+    with env.store(world.store, write=True) as con:
+        out = L.feedback(con, lid, "helped", path="pkg/core.py", root=world.root)
+    assert out["reverified"] == [f"{lid}:0"]
+    assert world.status(lid) == "fresh"           # live: verified against the edited working tree
+    world.index()
+    assert world.status(lid, live=False) == "fresh"
+
+
+def test_not_applicable_verifies_nothing(world):
+    lid = world.remember("start must call step before helper", [START])["id"]
+    world.edit("pkg/core.py", "return helper(1)", "return helper(2)")
+    with env.store(world.store, write=True) as con:
+        assert L.feedback(con, lid, "not_applicable", root=world.root)["reverified"] == []
+    assert world.status(lid) == "stale"
+
+
+def test_helped_moves_the_drift_baseline(world):
+    lid = world.remember("start relies on helper returning its input", [START])["id"]
+    world.edit("pkg/util.py", "    return n\n", "    return n + 1\n")
+    world.index()
+    assert world.status(lid, live=False) == "drifted"
+    with env.store(world.store, write=True) as con:
+        L.feedback(con, lid, "helped", root=world.root)
+    assert world.status(lid, live=False) == "fresh"  # helper's change predates the verification

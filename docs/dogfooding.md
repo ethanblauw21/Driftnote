@@ -43,6 +43,8 @@ relatehack lessons for src/relatehack/env.py 50 (status: ...):
   L-21b9d777  convention  [fresh; caller pointers_for, 1 hop]  The hook must never block or fail ...
 ```
 
+Reads show only the lessons on the code being read: no call-graph walk, because reading is navigation and the
+edit is the moment that matters. `RELATEHACK_READ_HOPS=1` widens that for experiments. Edits walk up to 2 hops.
 A whole-file Read, or one wider than 200 lines, only shows lessons anchored in that file. Nothing is printed
 when there's nothing to say.
 
@@ -52,7 +54,8 @@ The hook only shows lessons; somebody has to write them. `CLAUDE.md` asks the ag
 
 - `remember` a lesson when it hits a mistake, a surprising behaviour, or a correction from you about specific code,
   anchored to the symbols it's about;
-- send `feedback` for each lesson it's shown: `helped` if it changed what the agent did, `not_applicable` if it
+- send `feedback` for each lesson it's shown: `helped` if it changed what the agent did (this also re-verifies
+  the lesson against the current code, so it shows `fresh` again), `not_applicable` if it
   couldn't inform this change (this never counts against the lesson), and `wrong` if it's false (this retires
   it);
 - `supersede` a lesson it can correct.

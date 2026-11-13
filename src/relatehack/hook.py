@@ -31,6 +31,11 @@ STORE_WAIT = 0.5  # seconds; the hook gives up rather than slow the agent down
 # A read wider than this is treated as a whole-file read (0 hops). Seeding the call-graph walk from many
 # symbols at once floods the output; measured on click: all of core.py reaches 63% of the repo.
 WIDE_READ = 200
+# How far a Read walks the call graph; Edits always get lessons.MAX_HOPS. In the first dogfood log most noise
+# came from Reads: reading lines 1-80 of a test file showed 5 lessons, all 1-2 hops away through the code under
+# test (judged, n=1 session). Reading is navigation and the edit is the moment that matters, so Reads show only
+# lessons on the code being read. RELATEHACK_READ_HOPS overrides it, for eval.
+READ_HOPS = 0
 
 
 @dataclass
@@ -105,11 +110,14 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
     if where is None:
         return []
     root, repo, rel, ranges = where
+    hops = lessons.MAX_HOPS
+    if str(event.get("tool", "")).lower() == "read":
+        hops = int(os.environ.get("RELATEHACK_READ_HOPS", READ_HOPS))
     try:
         with env.store(cfg.store, wait=STORE_WAIT) as con:
             cur = con.cursor()
             live = lessons.Live(cur, repo, root)
-            ptrs = lessons.for_location(cur, repo, rel, ranges, n=MAX_POINTERS, live=live)
+            ptrs = lessons.for_location(cur, repo, rel, ranges, n=MAX_POINTERS, live=live, max_hops=hops)
     except env.StoreBusy:
         ptrs, live = [], None
     lines = []
@@ -121,7 +129,7 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
         lines += ["  " + p.line() for p in ptrs]
     if cfg.log:
         _log(cfg.log, {"at": time.time(), "session": event.get("session"), "tool": event.get("tool"), "repo": repo,
-                       "path": rel, "ranges": ranges,
+                       "path": rel, "ranges": ranges, "max_hops": hops,
                        "shown": [{"id": p.id, "status": p.status, "hops": p.hops, "dir": p.dir} for p in ptrs],
                        "tiers": live.tiers if live else None, "ms": round((time.perf_counter() - t0) * 1000, 1)})
     return lines

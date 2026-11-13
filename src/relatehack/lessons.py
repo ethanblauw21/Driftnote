@@ -196,13 +196,40 @@ def supersede(con, old_id: str, text: str, anchors: list[str] | None = None, kin
     return {**new, "superseded": old_id}
 
 
+def _reverify(cur, lesson_id: str, root, now: int) -> list[str]:
+    """Move a lesson's anchor fingerprints to the code as it is now. Called when an agent reports that the
+    lesson helped: it has just checked the lesson against the current code. Without this, a lesson on a
+    busy function stays `stale` forever and the label stops meaning anything (found dogfooding, 2026-11-13).
+    Orphaned anchors and code gone from the working tree are left alone. Returns the anchors that moved."""
+    rows = _rows(cur, "MATCH (l:Lesson {id: $id})-[:ANCHORED]->(a:Anchor)-[:ON]->(t) "
+                      "RETURN a.id AS anchor, a.kind AS kind, t.id AS id, coalesce(t.fqn, t.path) AS fqn, t.path AS path, "
+                      "coalesce(t.body_hash, t.content_hash) AS hash, t.shape_hash AS shape", {"id": lesson_id})
+    if not rows:
+        return []
+    repo = _lesson_row(cur, lesson_id)["repo"]
+    moved = []
+    for r in rows:
+        t = {k: r[k] for k in ("kind", "id", "fqn", "path", "hash", "shape")}
+        if root is not None:
+            try:
+                _fingerprint_now(cur, repo, root, {t["id"]: t})
+            except LessonError:
+                continue  # gone or unparseable right now: nothing to verify against
+        _rows(cur, "MATCH (a:Anchor {id: $a}) SET a.hash_at_write = $h, a.shape_at_write = $sh, a.verified_at = $now",
+              {"a": r["anchor"], "h": t["hash"], "sh": t["shape"], "now": now})
+        moved.append(r["anchor"])
+    return moved
+
+
 def feedback(con, lesson_id: str, outcome: str, session: str | None = None, note: str = "",
-             path: str | None = None) -> dict:
+             path: str | None = None, root=None) -> dict:
     """Record what happened at one showing of a lesson. Every report is its own (:Session)-[:SAW {at, outcome,
     note, path}]->(:Lesson) edge, so outcomes stay tied to the change they were about.
-      helped          the lesson changed what the agent did; counted on the lesson
-      not_applicable  correct or not, it couldn't inform this change; recorded on the showing only and never
-                      counts against the lesson
+      helped          the lesson changed what the agent did; counted, and it re-verifies the lesson: the
+                      anchors' fingerprints move to the current code (the working tree, given `root`), so the
+                      lesson shows `fresh` again and drift is measured from now
+      not_applicable  correct or not, it couldn't inform this change; recorded on the showing only, never
+                      counts against the lesson, and verifies nothing
       wrong           the lesson is false; counted, and the lesson is retired so it stops appearing
     `ignored` is accepted as the old name for not_applicable."""
     outcome = OUTCOME_ALIASES.get(outcome, outcome)
@@ -217,10 +244,11 @@ def feedback(con, lesson_id: str, outcome: str, session: str | None = None, note
     if outcome == "wrong":
         _rows(cur, "MATCH (l:Lesson {id: $id}) SET l.state = 'retired', l.retired_note = $note",
               {"id": lesson_id, "note": note})
+    reverified = _reverify(cur, lesson_id, root, now) if outcome == "helped" else []
     _rows(cur, "MERGE (s:Session {id: $s}) ON CREATE SET s.started_at = $now WITH s "
                "MATCH (l:Lesson {id: $id}) CREATE (s)-[:SAW {at: $now, outcome: $o, note: $note, path: $path}]->(l)",
           {"s": session or "unattributed", "id": lesson_id, "now": now, "o": outcome, "note": note, "path": path})
-    return {"id": lesson_id, "outcome": outcome, "counted": outcome in COUNTED,
+    return {"id": lesson_id, "outcome": outcome, "counted": outcome in COUNTED, "reverified": reverified,
             "state": "retired" if outcome == "wrong" else "active"}
 
 
@@ -354,7 +382,8 @@ ANCHOR_Q = ("MATCH (l:Lesson)-[:ANCHORED]->(a:Anchor) WHERE l.id IN $ids OPTIONA
 
 DRIFT_Q = ("MATCH (l:Lesson)-[:ANCHORED]->(a:Anchor {kind: 'symbol'})-[:ON]->(s:Symbol) WHERE l.id IN $ids "
            "MATCH p = (s)-[:CALLS*1..2]->(c:Symbol) "
-           "WHERE all(e IN relationships(p) WHERE e.confidence >= $floor) AND c.body_changed_at > l.created_at "
+           "WHERE all(e IN relationships(p) WHERE e.confidence >= $floor) "
+           "AND c.body_changed_at > coalesce(a.verified_at, l.created_at) "
            "AND c.id <> s.id "
            "RETURN l.id AS lesson, a.id AS anchor, c.fqn AS dep, min(length(p)) AS hops ORDER BY hops, dep")
 
