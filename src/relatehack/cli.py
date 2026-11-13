@@ -171,8 +171,8 @@ def cmd_export(args) -> int:
 def cmd_import(args) -> int:
     root, repo = _ctx(args)
     recs = [json.loads(line) for line in Path(args.file).read_text(encoding="utf-8").splitlines() if line.strip()]
-    with env.store(args.store, write=True) as con:
-        print(json.dumps(L.import_(con, repo, recs), indent=2))
+    with env.store(args.store, write=not args.dry_run) as con:
+        print(json.dumps(L.import_(con, repo, recs, dry_run=args.dry_run), indent=2))
     return 0
 
 
@@ -271,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     xp.set_defaults(fn=cmd_export)
     ip = sub.add_parser("import-lessons", help="remember each JSONL record (dedupes against existing lessons)")
     ip.add_argument("file")
+    ip.add_argument("--dry-run", action="store_true", help="check every record's anchors; write nothing")
     lesson_args(ip)
     ip.set_defaults(fn=cmd_import)
     sc = sub.add_parser("setup-claude", help="index this repo and wire the lesson hook into Claude Code "

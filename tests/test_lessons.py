@@ -317,3 +317,16 @@ def test_lessons_survive_reindex_and_sweep(world):
     world.index()
     world.index()
     assert world.status(lid, live=False) == "fresh"
+
+
+def test_import_dry_run_writes_nothing_and_reports_each_bad_line(world):
+    recs = [{"text": "start must call step first", "anchors": [START]},
+            {"text": "a lesson about code that isn't there", "anchors": ["pkg/gone.py::nope"]},
+            {"text": "no anchor at all", "anchors": []}]
+    with env.store(world.store) as con:
+        rep = L.import_(con, "fx", recs, dry_run=True)
+    assert rep["would_import"] == 1 and [s["line"] for s in rep["skipped"]] == [2, 3]
+    with env.store(world.store) as con:
+        assert L.list_lessons(con.cursor(), "fx") == []
+    with env.store(world.store, write=True) as con:
+        assert L.import_(con, "fx", recs)["created"] == 1

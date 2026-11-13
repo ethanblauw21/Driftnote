@@ -494,13 +494,25 @@ def export(cur, repo: str) -> list[dict]:
                                 "l.created_at AS c, collect(a.fqn_at_write) AS anchors ORDER BY c", {"repo": repo})]
 
 
-def import_(con, repo: str, records: list[dict]) -> dict:
-    """remember() each record; records whose anchors don't resolve in this store are reported, not fatal."""
+def import_(con, repo: str, records: list[dict], dry_run: bool = False) -> dict:
+    """remember() each record. Records whose anchors don't resolve in this store are reported with the reason,
+    not fatal. With dry_run, nothing is written: every record is checked and the report says what would happen,
+    so a converted lesson file can be fixed before it touches the store."""
     done, skipped = [], []
-    for rec in records:
+    cur = con.cursor()
+    for n, rec in enumerate(records, 1):
         try:
-            done.append(remember(con, repo, rec["text"], rec["anchors"], rec.get("kind", "pitfall"),
-                                 rec.get("polarity", "dont"), rec.get("body", ""))["action"])
-        except LessonError as e:
-            skipped.append({"text": rec["text"], "error": str(e)})
+            if not rec.get("text") or not rec.get("anchors"):
+                raise LessonError("needs text and at least one anchor")
+            if dry_run:
+                for a in rec["anchors"]:
+                    resolve_target(cur, repo, a)
+                done.append("ok")
+            else:
+                done.append(remember(con, repo, rec["text"], rec["anchors"], rec.get("kind", "pitfall"),
+                                     rec.get("polarity", "dont"), rec.get("body", ""))["action"])
+        except (LessonError, KeyError, TypeError) as e:
+            skipped.append({"line": n, "text": rec.get("text") if isinstance(rec, dict) else None, "error": str(e)})
+    if dry_run:
+        return {"dry_run": True, "would_import": done.count("ok"), "skipped": skipped}
     return {"created": done.count("created"), "reinforced": done.count("reinforced"), "skipped": skipped}

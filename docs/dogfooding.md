@@ -64,6 +64,43 @@ relatehack reanchor --store ...                                       # renamed 
 relatehack export-lessons --store ... --out lessons/seed.jsonl         # share lessons via the repo
 ```
 
+## Bringing in lessons you already have
+
+If you've kept notes on things that broke, whether in a markdown file, a `CLAUDE.md`, memory files or anything
+else, convert them to a JSONL file. Use one JSON object per line:
+
+```
+{"text": "one-line pointer, <=240 chars", "anchors": ["src/app/db.py::connect"], "kind": "pitfall", "polarity": "dont", "body": "optional detail"}
+```
+
+- `anchors` are symbol fqns (`path::Class.method`, as `relatehack lessons` and the code MCP's `find_symbol` show
+  them), a name that's unique in the repo, or a file path. Every lesson needs at least one anchor.
+- `kind` is `pitfall`, `convention`, `fix` or `fact`. `polarity` is `do` or `dont`.
+
+Check the file first, then import it:
+
+```
+relatehack import-lessons my-lessons.jsonl --dry-run --store .relatehack/graph.rl   # writes nothing
+relatehack import-lessons my-lessons.jsonl --store .relatehack/graph.rl
+```
+
+The dry run lists every line whose anchor doesn't resolve, with the reason and close matches. Re-importing is
+harmless: a lesson with the same targets and near-identical text is reinforced, not duplicated.
+
+**Have Claude Code do the conversion.** After `setup-claude`, in the project you want to seed, a prompt like this
+works:
+
+> Read my existing notes on things that broke in this repo: [where they are]. For each one that is about
+> specific code, find the function, method or file it's about with the relatehack-code tools or by reading the
+> code. Then write a line to `.relatehack/import.jsonl` with a one-line `text`, the `anchors` as fqns, a
+> `kind`, a `polarity`, and the original wording in `body`. Run `relatehack import-lessons
+> .relatehack/import.jsonl --dry-run --store .relatehack/graph.rl` and fix every skipped line. Then import for
+> real. List the notes you left out because they aren't about specific code.
+
+The notes that aren't about specific code are things like process rules, tool and command quirks, and general
+habits. They can't be stored yet. Anchors for libraries, commands and concepts come in phase 2. Keep that list,
+because it's the test set for that work.
+
 ## What to look at afterwards
 
 Every hook call appends one JSON line to `.relatehack/hook.jsonl`: the path, the ranges, the lesson ids it showed,
