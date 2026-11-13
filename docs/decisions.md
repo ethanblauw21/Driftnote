@@ -164,6 +164,11 @@
   `.exe` path. Both hooks failed with "command not found" and nothing was logged. `setup-claude` now writes a
   double-quoted forward-slash path, and re-running it replaces stale relatehack hook entries instead of adding
   duplicates. Recorded as a seed lesson.
+- **Windows, after the fix** (measured, from `hook.jsonl`): a whole-file Read stayed at 0 hops and showed the one
+  lesson anchored in `env.py`. An Edit of `store` (lines 58–60) showed that lesson plus one from a caller 1 hop up.
+  Tier 1 (mtime, size) settled every file on NTFS. The lookup took 33–39 ms in-process.
+- **End to end** (observed, n=1): after that Edit, Claude mentioned the store-lock lesson unprompted. PreToolUse
+  `additionalContext` reaches the model before the tool runs.
 - `setup-claude` now puts `.relatehack/` and `settings.local.json` in `.git/info/exclude`, so other repos (work repos
   in particular) can't commit them.
 
