@@ -156,6 +156,17 @@
   Lessons can't anchor to non-code files yet: the conformance-fixture rule couldn't be anchored to
   `expected.json`.
 
+### 2026-11-13 (first dogfood runs)
+- **Linux** (CachyOS, home): the hook ran on a real Edit in this repo. It showed 2 lessons, the files were settled at
+  tier 1, and the lookup took 19.1 ms in-process (measured, from `hook.jsonl`). A home TypeScript project (a homelab
+  MCP server) took 21 converted lessons, with 21 of 21 anchors resolving in the dry run.
+- **Windows** (work): Claude Code runs hook commands through Git Bash, which ate the backslashes in the unquoted
+  `.exe` path. Both hooks failed with "command not found" and nothing was logged. `setup-claude` now writes a
+  double-quoted forward-slash path, and re-running it replaces stale relatehack hook entries instead of adding
+  duplicates. Recorded as a seed lesson.
+- `setup-claude` now puts `.relatehack/` and `settings.local.json` in `.git/info/exclude`, so other repos (work repos
+  in particular) can't commit them.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - The lesson gold set and eval 2 (hook retrieval vs a 0-hop baseline), including caller-at-2-hops against
