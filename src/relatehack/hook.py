@@ -305,6 +305,9 @@ def main(argv: list[str] | None = None) -> int:
             out = claude_code(sys.stdin.read())
             if out:
                 sys.stdout.write(out)
+        elif mode == "check":  # setup-claude runs this: the exe exists, starts, and can import Relate
+            from . import EXTRACTOR_VERSION, env  # noqa: F401  (env imports relate)
+            print(f"relatehack-hook ok (extractor {EXTRACTOR_VERSION})")
         elif mode == "generic":
             cfg = Config.from_env()
             if cfg:
@@ -321,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
                         pass
                 print(json.dumps(reindex(cfg, cwd=payload.get("cwd"))), file=sys.stderr)
         else:
-            print("usage: relatehack-hook claude-code|generic|reindex  (config via RELATEHACK_STORE etc.)",
+            print("usage: relatehack-hook claude-code|generic|reindex|check  (config via RELATEHACK_STORE etc.)",
                   file=sys.stderr)
             return 2
     except Exception as e:  # never break the agent's tool call

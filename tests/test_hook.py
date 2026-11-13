@@ -284,3 +284,55 @@ def test_javascript_end_to_end(tmp_path):
     assert any(lid in line and "on Queue.drain" in line and "stale" in line for line in here), here
     caller = hook.pointers_for({"tool": "Edit", "path": str(f), "old_strings": ["this.drain();"]}, cfg)
     assert any(lid in line and "callee Queue.drain, 1 hop" in line for line in caller), caller
+
+
+def test_hook_check_mode():
+    out = subprocess.run(HOOK + ["check"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    assert out.returncode == 0 and out.stdout.startswith("relatehack-hook ok")
+
+
+def test_setup_fails_loudly_without_a_working_hook(tmp_path, monkeypatch):
+    from relatehack import setup_claude
+    root = tmp_path / "fx"
+    shutil.copytree(FIXTURE, root, ignore=shutil.ignore_patterns("expected.json"))
+    real = setup_claude._exe
+    monkeypatch.setattr(setup_claude, "_exe", lambda n: tmp_path / "gone" / n if n == "relatehack-hook" else real(n))
+    with pytest.raises(setup_claude.SetupError, match="missing entry points"):
+        setup_claude.setup(root)
+    assert not (root / ".claude").exists() and not (root / ".relatehack").exists()  # nothing touched
+
+    broken = tmp_path / "bin" / "relatehack-hook"
+    broken.parent.mkdir()
+    broken.write_text("#!/bin/sh\necho boom >&2\nexit 3\n")
+    broken.chmod(0o755)
+    monkeypatch.setattr(setup_claude, "_exe", lambda n: broken if n == "relatehack-hook" else real(n))
+    if sys.platform != "win32":
+        with pytest.raises(setup_claude.SetupError, match="exit 3.*boom"):
+            setup_claude.setup(root)
+
+
+def test_setup_writes_agent_instructions_only_when_asked(tmp_path):
+    from relatehack import setup_claude as S
+    root = tmp_path / "fx"
+    shutil.copytree(FIXTURE, root, ignore=shutil.ignore_patterns("expected.json"))
+    subprocess.run(["git", "init", "-q", str(root)], check=True, stdin=subprocess.DEVNULL)
+    assert S.setup(root, index=False)["agent_instructions"]["status"] == "missing"
+    assert not (root / "CLAUDE.md").exists()
+    (root / "CLAUDE.md").write_text("# Project\n\nOwn notes.\n")
+    assert S.setup(root, index=False, claude_md="CLAUDE.md")["agent_instructions"]["status"] == "written"
+    text = (root / "CLAUDE.md").read_text()
+    assert text.startswith("# Project\n\nOwn notes.\n\n" + S.BEGIN) and text.count(S.BEGIN) == 1
+    assert S.setup(root, index=False, claude_md="CLAUDE.md")["agent_instructions"]["status"] == "unchanged"
+    # An older marked block is replaced in place; text after it is kept.
+    (root / "CLAUDE.md").write_text(f"# Project\n\n{S.BEGIN}\nold\n{S.END}\n\n## After\n")
+    S.setup(root, index=False, claude_md="CLAUDE.md")
+    text = (root / "CLAUDE.md").read_text()
+    assert "old\n" not in text and S.LESSONS_BLOCK in text and text.endswith("## After\n")
+    assert S.setup(root, index=False)["agent_instructions"] == {"status": "present", "in": ["CLAUDE.md"]}
+    # A hand-written section (like this repo's) is left alone.
+    (root / "CLAUDE.md").write_text("# P\n\nIf the `relatehack-lessons` MCP tools are available...\n")
+    assert S.setup(root, index=False, claude_md="CLAUDE.md")["agent_instructions"]["status"] == "present"
+    # CLAUDE.local.md is per-machine, so it goes in .git/info/exclude.
+    (root / "CLAUDE.md").unlink()
+    assert S.setup(root, index=False, claude_md="CLAUDE.local.md")["agent_instructions"]["status"] == "written"
+    assert "CLAUDE.local.md" in (root / ".git" / "info" / "exclude").read_text().splitlines()

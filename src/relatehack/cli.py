@@ -238,12 +238,24 @@ def cmd_import(args) -> int:
 
 
 def cmd_setup_claude(args) -> int:
-    from .setup_claude import setup
-    out = setup(Path(args.root), repo=args.repo, store=args.store, index=not args.no_index)
+    from .setup_claude import LESSONS_BLOCK, SetupError, setup
+    try:
+        out = setup(Path(args.root), repo=args.repo, store=args.store, index=not args.no_index,
+                    claude_md=args.claude_md)
+    except SetupError as e:
+        print(f"\nSETUP FAILED: {e}\nThe hook would fail silently, so nothing was changed.", file=sys.stderr)
+        return 1
     print(json.dumps({k: v for k, v in out.items() if k != "mcp_commands"}, indent=2))
     print("\nRegister the MCP servers (once, from the repo root):")
     for c in out["mcp_commands"]:
         print("  " + c)
+    if out["agent_instructions"]["status"] == "missing":
+        print("\nThe agent has no lessons instructions in CLAUDE.md or CLAUDE.local.md, so it will see lessons but "
+              "not send feedback or write new ones. Re-run with --claude-md (or --claude-md CLAUDE.local.md to "
+              "keep it out of git), or paste this into CLAUDE.md:\n")
+        print(LESSONS_BLOCK)
+    print("\nThen restart Claude Code in this repo (or reconnect relatehack-lessons and relatehack-code in /mcp): "
+          "running sessions keep the old hook settings and the old MCP server code until they do.")
     return 0
 
 
@@ -364,6 +376,9 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--repo", help="repo id (default: root folder name)")
     sc.add_argument("--store", help="default: <root>/.relatehack/graph.rl")
     sc.add_argument("--no-index", action="store_true")
+    sc.add_argument("--claude-md", nargs="?", const="CLAUDE.md", choices=("CLAUDE.md", "CLAUDE.local.md"),
+                    help="write the agent's lessons instructions into CLAUDE.md (default) or CLAUDE.local.md "
+                         "(per-machine, kept out of git)")
     sc.set_defaults(fn=cmd_setup_claude)
 
     args = p.parse_args(argv)
