@@ -250,6 +250,7 @@ def reanchor(con, anchor_id: str, target: str) -> dict:
 class FileView:
     """A file as it is on disk now, when it differs from the index."""
     deleted: bool = False
+    broken: bool = False  # didn't parse cleanly: a missing symbol may just be hidden by the syntax error
     content_hash: str | None = None
     symbols: dict[str, dict] = field(default_factory=dict)  # symbol id -> {hash, start, end, scope}
 
@@ -262,7 +263,7 @@ class Live:
     def __init__(self, cur, repo: str, root: Path | str):
         self.cur, self.repo, self.root = cur, repo, Path(root)
         self._cache: dict[str, FileView | None] = {}
-        self.tiers = {"stat": 0, "hash": 0, "parse": 0}  # where each checked file was settled
+        self.tiers = {"stat": 0, "hash": 0, "parse": 0, "broken": 0}  # where each checked file was settled
 
     def file(self, path: str) -> FileView | None:
         if path not in self._cache:
@@ -290,7 +291,10 @@ class Live:
         view = FileView(content_hash=h)
         front = FRONTENDS.get(p.suffix)
         if front:
-            for s in front(path, data).symbols:
+            facts = front(path, data)
+            view.broken = facts.parse_error
+            self.tiers["broken"] += facts.parse_error
+            for s in facts.symbols:
                 view.symbols[symbol_id(self.repo, path, s.scope)] = {
                     "hash": s.body_hash, "start": s.start_line, "end": s.end_line, "scope": s.scope}
         return view
@@ -308,7 +312,9 @@ def _anchor_status(a: dict, live: Live | None) -> tuple[str, bool]:
             return ("fresh" if view.content_hash == a["hash_at_write"] else "stale"), True
         cur = view.symbols.get(a["target_id"])
         if cur is None:
-            return "orphaned", True
+            # Mid-edit syntax errors make tree-sitter swallow the definitions after them (found dogfooding,
+            # 2026-11-13). A broken file can't prove the code is gone, only that it can't be verified right now.
+            return ("stale" if view.broken else "orphaned"), True
         return ("fresh" if cur["hash"] == a["hash_at_write"] else "stale"), True
     if not a["linked"]:
         return "orphaned", False
@@ -437,6 +443,8 @@ def for_location(cur, repo: str, path: str, ranges: list[list[int]] | None, n: i
     With no ranges (a whole-file read) only lessons anchored in the file itself are returned: whole-file
     seeding reaches most of a repo (measured: 63% of click from core.py)."""
     view = live.file(path) if live else None
+    if view is not None and view.broken:
+        view = None  # its live symbol list is incomplete: seed from the index's line numbers instead
     if view is not None and not view.deleted:
         # The file changed since indexing, so the graph's line numbers are stale: seed from the live parse.
         cands = [{"id": sid, "start": s["start"], "end": s["end"]} for sid, s in view.symbols.items()

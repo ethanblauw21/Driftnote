@@ -99,12 +99,15 @@ def setup(root: Path, repo: str | None = None, store: str | None = None, index: 
         from . import env
         from .extract import extract_repo
         from .store import invariants
-        from .store.ingest import ingest
+        from .store.ingest import BrokenAnchoredFiles, ingest
         with env.store(str(store_path), write=True) as con:
             ex = extract_repo(root, repo)
-            ingest(con, ex)
-            fails = invariants.check(con, ex)
-        indexed = {"symbols": len(ex.symbols), "invariants": fails or "ok"}
+            try:
+                ingest(con, ex)
+                fails = invariants.check(con, ex)
+                indexed = {"symbols": len(ex.symbols), "invariants": fails or "ok"}
+            except BrokenAnchoredFiles as e:
+                indexed = {"skipped": str(e)}
         seed = root / "lessons" / "seed.jsonl"
         if seed.is_file():  # lessons committed to the repo; dedupe makes re-importing harmless
             from .lessons import import_

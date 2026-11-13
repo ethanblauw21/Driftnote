@@ -188,13 +188,16 @@ def reindex(cfg: Config, cwd: str | None = None) -> dict:
     from . import env
     from .extract import extract_repo
     from .store import invariants
-    from .store.ingest import ingest
+    from .store.ingest import BrokenAnchoredFiles, ingest
 
     root = (cfg.root or _git_root(Path(cwd or os.getcwd())) or Path(cwd or os.getcwd())).resolve()
     repo = cfg.repo or root.name
     with env.store(cfg.store, write=True, wait=2.0) as con:
         ex = extract_repo(root, repo)
-        stats = ingest(con, ex)
+        try:
+            stats = ingest(con, ex)
+        except BrokenAnchoredFiles as e:  # store untouched; the next turn's re-index will try again
+            return {"repo": repo, "skipped": str(e), "broken": e.paths}
         fails = invariants.check(con, ex)
     return {"repo": repo, "seconds": stats["seconds"], "invariants": fails or "ok"}
 

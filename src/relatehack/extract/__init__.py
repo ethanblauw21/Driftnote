@@ -48,6 +48,7 @@ class Extraction:
     unresolved: dict[str, dict] = field(default_factory=dict)
     edges: dict[str, list[dict]] = field(default_factory=dict)  # rel type -> rows
     bodies: dict[str, str] = field(default_factory=dict)  # symbol id -> normalized source (embedding input)
+    broken: list[str] = field(default_factory=list)  # paths that didn't parse cleanly (see store.ingest)
 
     def counts(self) -> dict[str, int]:
         c = {"File": len(self.files), "Symbol": len(self.symbols), "External": len(self.externals),
@@ -326,6 +327,7 @@ def extract_repo(root: Path, repo: str, url: str = "", include: list[str] | None
         snapshot={"id": f"{repo}@{head or 'worktree'}", "repo": repo, "commit": head,
                   "extractor_version": EXTRACTOR_VERSION, "hash_formula": HASH_FORMULA},
     )
+    ex.broken = sorted(f.path for f in facts if f.parse_error)
     E = ex.edges
     for k in ("CONTAINS", "DEFINES", "OWNS", "CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS"):
         E[k] = []

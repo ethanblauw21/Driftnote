@@ -47,3 +47,4 @@ class FileFacts:
     bindings: list[Binding] = field(default_factory=list)
     refs: list[Ref] = field(default_factory=list)
     default_export: str | None = None  # TS: scope of the `export default` symbol
+    parse_error: bool = False  # tree-sitter recovered from a syntax error: symbols after it may be missing

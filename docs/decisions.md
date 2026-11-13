@@ -175,11 +175,30 @@
   followed". The outcomes are now `helped | not_applicable | wrong`. Every report is its own `SAW` edge carrying
   `path`. Only `helped` and `wrong` are counted on the lesson, and `ignored` is accepted as an alias. The hook log
   now records the Claude Code `session_id`, so showings in `hook.jsonl` can be joined to `SAW` feedback in eval.
+- **A syntax error mid-edit showed a lesson as orphaned** (found by the dogfooding agent, which diagnosed it from
+  `hook.jsonl`). An unclosed bracket made tree-sitter swallow the following `def` into the broken expression. The
+  live parse then had no such symbol, and its lesson was reported as `orphaned` on 3 consecutive hook calls. Fixes:
+  - frontends report `parse_error` (tree-sitter `has_error`);
+  - in a broken file, a missing symbol is `stale` (it can't be verified), never `orphaned`;
+  - the hook seeds a broken file from the index's line numbers instead of the incomplete live parse.
+- **The same error would have cut anchors for good** at the next `Stop`-hook re-index: the sweep deletes the
+  swallowed symbols, and the `ON` edges go with them. `ingest` now raises `BrokenAnchoredFiles`, leaving the store
+  untouched, when a file with a syntax error has lessons anchored in it. `index --force` overrides. Broken files
+  without lessons still load, because tree-sitter also flags syntax newer than its grammar, and a blanket refusal
+  would block indexing over a grammar gap.
+- **The type-annotated receiver gap hid the store-lock lesson** (measured). Every tool in `mcp_server.py` is nested in
+  `build(srv: Server)` and calls `srv.rows(...)`, which stays Unresolved. That's 13 unresolved `srv.` calls in the
+  file, so no tool connects to `Server.rows`, where the lesson is anchored. A dogfood task that should have
+  surfaced it didn't. Next: resolve calls through type-annotated parameters, including those of enclosing
+  functions.
 - `setup-claude` now puts `.relatehack/` and `settings.local.json` in `.git/info/exclude`, so other repos (work repos
   in particular) can't commit them.
 
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
+- **Resolve calls through type-annotated parameters** (Python `x: Cls`, TS `x: Cls`), including closures over an
+  enclosing function's parameters, at confidence 0.9. Add conformance cases authored from semantics, bump
+  `EXTRACTOR_VERSION`, and re-measure the unresolved share.
 - Candidate, pending log evidence: stay silent on comment-only or whitespace-only Edits. PreToolUse sees
   `old_string` and `new_string`, so the hook can tell when no code changes.
 - The lesson gold set and eval 2 (hook retrieval vs a 0-hop baseline), including caller-at-2-hops against

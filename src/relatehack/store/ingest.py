@@ -41,11 +41,37 @@ def _props(row: dict, drop: tuple[str, ...]) -> dict:
     return {k: v for k, v in row.items() if k not in drop}
 
 
-def ingest(con, ex: Extraction) -> dict:
+class BrokenAnchoredFiles(RuntimeError):
+    """Files that don't parse hold anchored lessons; loading them would sweep away the symbols that tree-sitter
+    lost after the syntax error, and cut those lessons' anchors for good."""
+
+    def __init__(self, paths: list[str]):
+        self.paths = paths
+        super().__init__("not re-indexing: these files have syntax errors and lessons anchored in them, so "
+                         "their symbols would be dropped: " + ", ".join(paths) + ". Fix the syntax and re-index "
+                         "(or pass force to accept the loss).")
+
+
+def anchored_broken(cur, ex: Extraction) -> list[str]:
+    if not ex.broken:
+        return []
+    cur.execute("MATCH (a:Anchor {repo: $repo}) WHERE a.path_at_write IN $paths RETURN DISTINCT a.path_at_write AS p "
+                "ORDER BY p", {"repo": ex.repo["id"], "paths": ex.broken})
+    return [r["p"] for r in cur.fetchall()]
+
+
+def ingest(con, ex: Extraction, force: bool = False) -> dict:
+    """Load an extraction. Refuses (BrokenAnchoredFiles, store untouched) when a file with a syntax error has
+    lessons anchored in it, unless force. Broken files without lessons load as parsed: tree-sitter also flags
+    syntax newer than its grammar, so refusing on any error would block indexing over a grammar gap."""
     t0 = time.perf_counter()
     cur = con.cursor()
     schema.apply(cur)
     con.commit()
+    if not force:
+        hit = anchored_broken(cur, ex)
+        if hit:
+            raise BrokenAnchoredFiles(hit)
     snap, repo = uuid.uuid4().hex, ex.repo["id"]
     now = now_ms()
 
@@ -93,4 +119,4 @@ def ingest(con, ex: Extraction) -> dict:
     swept["externals"] = _rows(cur, "MATCH (n:External) WHERE NOT EXISTS { MATCH ()-->(n) } "
                                     "DELETE n RETURN count(*) AS n")[0]["n"]
     con.commit()
-    return {"seconds": round(time.perf_counter() - t0, 2), "swept": swept}
+    return {"seconds": round(time.perf_counter() - t0, 2), "swept": swept, "broken": ex.broken}

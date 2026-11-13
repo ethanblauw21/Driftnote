@@ -79,7 +79,7 @@ def test_untouched_is_fresh_and_settled_by_stat(world):
     with env.store(world.store) as con:
         live = L.Live(con.cursor(), "fx", world.root)
         assert L.freshness(con.cursor(), [lid], live)[lid]["status"] == "fresh"
-        assert live.tiers == {"stat": 1, "hash": 0, "parse": 0}
+        assert live.tiers == {"stat": 1, "hash": 0, "parse": 0, "broken": 0}
 
 
 def test_touch_without_content_change_is_fresh_and_settled_by_hash(world):
@@ -90,7 +90,7 @@ def test_touch_without_content_change_is_fresh_and_settled_by_hash(world):
     with env.store(world.store) as con:
         live = L.Live(con.cursor(), "fx", world.root)
         assert L.freshness(con.cursor(), [lid], live)[lid]["status"] == "fresh"
-        assert live.tiers == {"stat": 0, "hash": 1, "parse": 0}
+        assert live.tiers == {"stat": 0, "hash": 1, "parse": 0, "broken": 0}
 
 
 def test_whitespace_and_move_keep_symbol_fresh(world):
@@ -362,3 +362,40 @@ def test_feedback_without_a_session_is_still_kept(world):
         cur = con.cursor()
         cur.execute("MATCH (s:Session)-[:SAW]->(:Lesson {id: $id}) RETURN s.id AS s", {"id": lid})
         assert cur.fetchall() == [{"s": "unattributed"}]
+
+
+# ---- syntax errors mid-edit (found dogfooding, 2026-11-13) --------------------------------
+
+def _break_before_helper(world):
+    # An unclosed bracket before `def helper` makes tree-sitter swallow the definition into the broken list.
+    world.edit("pkg/util.py", "def helper(n):", "BROKEN = [1, 2,\n\ndef helper(n):")
+
+
+def test_mid_edit_syntax_error_is_unverified_not_orphaned(world):
+    lid = world.remember("helper must stay pure", [HELPER])["id"]
+    _break_before_helper(world)
+    with env.store(world.store) as con:
+        cur = con.cursor()
+        live = L.Live(cur, "fx", world.root)
+        assert L.freshness(cur, [lid], live)[lid]["status"] == "stale"
+        assert live.tiers["broken"] == 1
+    got = world.pointers("pkg/util.py", [[1, 2]])
+    assert all(p.status != "orphaned" for p in got)
+
+
+def test_reindex_refuses_while_a_file_with_lessons_does_not_parse(world):
+    lid = world.remember("helper must stay pure", [HELPER])["id"]
+    _break_before_helper(world)
+    from relatehack.store.ingest import BrokenAnchoredFiles
+    with pytest.raises(BrokenAnchoredFiles, match="pkg/util.py"):
+        world.index()
+    assert world.status(lid, live=False) == "fresh"  # the store is untouched: the anchor is still linked
+    world.edit("pkg/util.py", "BROKEN = [1, 2,\n\n", "")
+    world.index()
+    assert world.status(lid, live=False) == "fresh"
+
+
+def test_a_broken_file_without_lessons_still_indexes(world):
+    world.remember("step must not swallow fail", [STEP])  # a lesson in core.py only
+    _break_before_helper(world)  # util.py has no lessons
+    world.index()  # no refusal

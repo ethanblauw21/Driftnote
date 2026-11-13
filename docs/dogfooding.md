@@ -118,4 +118,6 @@ and whether 2-hop caller lessons earn their place.
   comes with non-code anchors (phase 2).
 - Drift (a callee changed since the lesson was written) is only as current as the last index run. The `Stop` hook
   keeps it at most one turn behind.
+- While a file has a syntax error, its lessons show as `stale`, not `orphaned`. The end-of-turn re-index is skipped
+  if that file has lessons anchored in it, so the anchors can't be cut. It runs again next turn.
 - If an index run holds the store's lock, the hook shows nothing for that call rather than wait more than 0.5 s.
