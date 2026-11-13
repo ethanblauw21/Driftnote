@@ -7,6 +7,7 @@ runs alongside an agent (the MCP servers, the hook) may hold a store open betwee
 """
 
 import os
+from pathlib import Path
 import time
 from contextlib import contextmanager
 
@@ -57,3 +58,28 @@ def store(path: str, write: bool = False, wait: float = 3.0):
             con.close()
         except Exception:
             pass
+
+
+# ---- the machine store ---------------------------------------------------------------------
+# Command lessons are usually about the machine, not the project ("PowerShell's execution policy blocks unsigned
+# scripts here"), so by default they live in one per-user store that every project's hook also reads.
+
+MACHINE_REPO = "_machine"
+
+
+def user_store_path() -> str | None:
+    """RELATEHACK_USER_STORE, or ~/.relatehack/user.rl. 'off' (or empty) turns machine lessons off."""
+    raw = os.environ.get("RELATEHACK_USER_STORE")
+    if raw is not None:
+        return None if raw.strip().lower() in ("", "off", "none", "0") else raw
+    return str(Path.home() / ".relatehack" / "user.rl")
+
+
+def ensure_store(path: str) -> None:
+    """Create a store with the schema (no code in it) if it doesn't exist yet."""
+    if Path(path).exists():
+        return
+    from .store import schema
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    with store(path, write=True) as con:
+        schema.apply(con.cursor())

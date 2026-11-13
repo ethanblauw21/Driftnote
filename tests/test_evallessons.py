@@ -51,6 +51,8 @@ def test_run_splits_baseline_and_graph():
     lo, hi = res["pointers"]["helped_ci95"]
     assert 0 < lo < 2 / 3 < hi < 1
     assert "0-hop baseline" in E.render(res)
+    cmd = E.run([_call(200, "s", None, [("L-9", 0, "command")], tool="Bash")], [_rep("L-9", 210, "helped", "s")])
+    assert cmd["commands"]["helped"] == 1 and cmd["baseline_0hop"]["shown"] == 0 and "command" in cmd["by_hops"]
 
 
 def test_load_log_filters(tmp_path):

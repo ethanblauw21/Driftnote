@@ -3,7 +3,8 @@ call-graph neighbours, as one-line pointers.
 
 The core is agent-neutral: `pointers_for(event, cfg)` takes {tool, path, ranges | old_strings} and returns
 lines. Adapters translate an agent's hook payload into that event and its output format. Only a Claude Code
-adapter exists so far (`relatehack-hook claude-code`, for PreToolUse on Read|Edit|MultiEdit|Write).
+adapter exists so far (`relatehack-hook claude-code`, for PreToolUse on Read|Edit|MultiEdit|Write and on
+Bash|PowerShell, where it shows command lessons).
 
 Rules the hook keeps, because it runs inside someone else's agent loop:
 - It never blocks the tool call and never fails it. Any error, or a store busy with an index run, means
@@ -102,10 +103,13 @@ def resolve(event: dict, cfg: Config, cwd: str | None = None) -> tuple[Path, str
 
 
 def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
-    """The agent-neutral core. Returns [] whenever there is nothing useful, or anything goes wrong."""
+    """The agent-neutral core. Returns [] whenever there is nothing useful, or anything goes wrong.
+    Events are file events {tool, path, ranges | old_strings} or command events {tool, command, shell}."""
     from . import env, lessons  # imported late: a misconfigured hook should cost as little as possible
 
     t0 = time.perf_counter()
+    if event.get("command") is not None:
+        return command_pointers(event, cfg, cwd, t0)
     try:
         where = resolve(event, cfg, cwd)
     except Exception as e:  # noqa: BLE001 - the hook must fail open, but say why in the log
@@ -149,6 +153,53 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
     return lines
 
 
+def command_pointers(event: dict, cfg: Config, cwd: str | None = None, t0: float | None = None) -> list[str]:
+    """Lessons for a shell command: the project store's command lessons, then the machine store's."""
+    from . import commands, env, lessons
+
+    t0 = time.perf_counter() if t0 is None else t0
+    shell = "powershell" if str(event.get("shell", "")).lower() in ("powershell", "pwsh") else "bash"
+    outcome, error, ptrs, names = "ok", None, [], []
+    try:
+        invs = commands.invocations(event["command"], shell)
+        names = sorted({i.name for i in invs})
+        ctx = commands.here()
+        sources = []
+        if cfg.store and Path(cfg.store).exists():
+            root = Path(cfg.root or _git_root(Path(cwd or os.getcwd())) or cwd or os.getcwd()).resolve()
+            sources.append((cfg.store, cfg.repo or root.name))
+        machine = env.user_store_path()
+        if machine and Path(machine).exists() and machine != cfg.store:
+            sources.append((machine, env.MACHINE_REPO))
+        seen = set()
+        for path, repo in sources if invs else ():
+            try:
+                with env.store(path, wait=STORE_WAIT) as con:
+                    for p in lessons.for_command(con.cursor(), repo, invs, ctx, n=MAX_POINTERS):
+                        if p.id not in seen:
+                            seen.add(p.id)
+                            ptrs.append(p)
+            except env.StoreBusy:
+                outcome = "busy"
+        ptrs = ptrs[:MAX_POINTERS]
+    except Exception as e:  # noqa: BLE001 - fail open, but leave a trace
+        ptrs, outcome, error = [], "error", _err(e)
+    lines = []
+    if ptrs:
+        lines.append(f"relatehack lessons for this {shell} command (report: feedback helped|not_applicable|wrong; "
+                     "detail: lesson tool or `relatehack lesson <id>`):")
+        lines += ["  " + p.line() for p in ptrs]
+    if cfg.log:
+        rec = {"at": time.time(), "session": event.get("session"), "tool": event.get("tool"), "shell": shell,
+               "commands": names, "outcome": outcome,
+               "shown": [{"id": p.id, "status": p.status, "hops": p.hops, "dir": p.dir} for p in ptrs],
+               "ms": round((time.perf_counter() - t0) * 1000, 1)}
+        if error:
+            rec["error"] = error
+        _log(cfg.log, rec)
+    return lines
+
+
 def _err(e: BaseException) -> str:
     """Exception type, message and innermost frame, for hook.jsonl."""
     import traceback
@@ -184,6 +235,11 @@ def from_claude_code(payload: dict) -> dict | None:
 
 def _from_claude_code(payload: dict) -> dict | None:
     tool, ti = payload.get("tool_name"), payload.get("tool_input") or {}
+    if tool in ("Bash", "PowerShell"):
+        cmd = ti.get("command")
+        if not isinstance(cmd, str) or not cmd.strip():
+            return None
+        return {"tool": tool, "command": cmd, "shell": "powershell" if tool == "PowerShell" else "bash"}
     path = ti.get("file_path")
     if not path:
         return None
@@ -206,12 +262,14 @@ def _from_claude_code(payload: dict) -> dict | None:
 def claude_code(stdin: str) -> str:
     """-> stdout for a Claude Code PreToolUse hook ('' for nothing to add)."""
     cfg = Config.from_env()
-    if cfg is None:
-        return ""
     payload = json.loads(stdin)
     event = from_claude_code(payload)
     if event is None:
         return ""
+    if cfg is None:  # no project store configured: machine command lessons still apply
+        if event.get("command") is None:
+            return ""
+        cfg = Config(store="", log=os.environ.get("RELATEHACK_HOOK_LOG") or None)
     lines = pointers_for(event, cfg, cwd=payload.get("cwd"))
     if not lines:
         return ""

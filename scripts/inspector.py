@@ -25,7 +25,7 @@ OUT = ROOT / "tests" / "inspector"
 BIN = Path(sys.executable).parent
 # which() finds npx.cmd on Windows; CreateProcess won't resolve a bare "npx"
 INSPECTOR = [shutil.which("npx") or "npx", "-y", "@modelcontextprotocol/inspector@2.8.0", "--cli"]
-ENV = {**os.environ, "RELATE_TELEMETRY": "0", "DO_NOT_TRACK": "1"}
+ENV = {**os.environ, "RELATE_TELEMETRY": "0", "DO_NOT_TRACK": "1", "RELATEHACK_USER_STORE": "off"}
 
 READ_CASES = [  # (file stem, tool, args)
     ("find_symbol-ok", "find_symbol", {"query": "unit square"}),

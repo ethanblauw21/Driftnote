@@ -96,16 +96,58 @@ def _ctx(args):
     return root, args.repo or root.name
 
 
-def cmd_remember(args) -> int:
+def _target(args, write=False):
+    """(store, repo, root) for lesson commands: the project store, or with --machine the machine store."""
     root, repo = _ctx(args)
-    with env.store(args.store, write=True) as con:
-        out = L.remember(con, repo, args.text, args.anchor, args.kind, args.polarity, args.body or "", root=root)
+    if getattr(args, "machine", False):
+        path = env.user_store_path()
+        if not path:
+            raise SystemExit("the machine store is off (RELATEHACK_USER_STORE=off)")
+        if write:
+            env.ensure_store(path)
+        elif not Path(path).exists():
+            raise SystemExit(f"no machine store yet at {path}")
+        return path, env.MACHINE_REPO, root
+    if not args.store:
+        raise SystemExit("--store is required (or --machine)")
+    return args.store, repo, root
+
+
+def cmd_remember(args) -> int:
+    store, repo, root = _target(args, write=True)
+    with env.store(store, write=True) as con:
+        out = L.remember(con, repo, args.text, args.anchor, args.kind, args.polarity, args.body or "",
+                         root=None if args.machine else root, where=args.where)
     print(json.dumps(out))
     return 0
 
 
+def cmd_promote(args) -> int:
+    path = env.user_store_path()
+    if not path:
+        raise SystemExit("the machine store is off (RELATEHACK_USER_STORE=off)")
+    env.ensure_store(path)
+    with env.store(args.store, write=True) as con, env.store(path, write=True) as mcon:
+        print(json.dumps(L.promote(con, mcon, args.id)))
+    return 0
+
+
 def cmd_lessons(args) -> int:
-    root, repo = _ctx(args)
+    if args.command is not None:
+        from . import commands as C
+        invs, here = C.invocations(args.command, args.shell), C.here()
+        sources = [] if args.machine else [(args.store, _ctx(args)[1])] if args.store else []
+        mpath = env.user_store_path()
+        if mpath and Path(mpath).exists():
+            sources.append((mpath, env.MACHINE_REPO))
+        print("programs: " + ", ".join(sorted({i.name for i in invs})))
+        for store, repo in sources:
+            with env.store(store) as con:
+                for p in L.for_command(con.cursor(), repo, invs, here, n=args.n):
+                    print(("machine  " if repo == env.MACHINE_REPO else "project  ") + p.line())
+        return 0
+    store, repo, root = _target(args)
+    args.store = store
     ranges = None
     if args.lines:
         a, _, b = args.lines.partition("-")
@@ -241,8 +283,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--store", required=True)
     s.set_defaults(fn=cmd_stats)
 
-    def lesson_args(sp, need_repo=True):
-        sp.add_argument("--store", required=True)
+    def lesson_args(sp, need_repo=True, store_required=True):
+        sp.add_argument("--store", required=store_required)
         if need_repo:
             sp.add_argument("--root", default=".", help="repo root on disk (default: cwd)")
             sp.add_argument("--repo", help="repo id in the store (default: root folder name)")
@@ -250,19 +292,30 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("remember", help="record a lesson anchored to code")
     r.add_argument("text")
     r.add_argument("--anchor", "-a", action="append", required=True, help="symbol fqn (path::scope), unique name, "
-                   "or file path; repeat for several")
+                   "file path, or a command (cmd:npx, 'cmd:git push --force'); repeat for several")
+    r.add_argument("--where", action="append", help="command lessons only: os:windows|linux|macos, "
+                   "shell:bash|powershell or host:this; repeatable")
+    r.add_argument("--machine", action="store_true", help="write to the machine store (command lessons shown in "
+                   "every project on this machine) instead of --store")
     r.add_argument("--kind", choices=L.KINDS, default="pitfall")
     r.add_argument("--polarity", choices=L.POLARITIES, default="dont")
     r.add_argument("--body")
-    lesson_args(r)
+    lesson_args(r, store_required=False)
     r.set_defaults(fn=cmd_remember)
     ls = sub.add_parser("lessons", help="lessons for a file and lines (the hook's view), or list all")
     ls.add_argument("path", nargs="?", help="repo-relative file path")
     ls.add_argument("--lines", help="e.g. 40-52")
     ls.add_argument("-n", type=int, default=10)
     ls.add_argument("--all", action="store_true", help="when listing, include superseded and retired")
-    lesson_args(ls)
+    ls.add_argument("--command", help="a shell command line: the command lessons the hook would show for it")
+    ls.add_argument("--shell", choices=("bash", "powershell"), default="bash")
+    ls.add_argument("--machine", action="store_true", help="the machine store instead of --store")
+    lesson_args(ls, store_required=False)
     ls.set_defaults(fn=cmd_lessons)
+    pr = sub.add_parser("promote", help="share a project's command lesson with every project on this machine")
+    pr.add_argument("id")
+    pr.add_argument("--store", required=True)
+    pr.set_defaults(fn=cmd_promote)
     one = sub.add_parser("lesson", help="one lesson in full, with anchor status")
     one.add_argument("id")
     lesson_args(one)

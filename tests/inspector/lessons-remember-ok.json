@@ -1,1 +1,1 @@
-{"result": {"content": [{"type": "text", "text": "{\n  \"id\": \"L-a47caad2\",\n  \"action\": \"created\",\n  \"anchors\": [\n    \"make\"\n  ]\n}"}], "isError": false}}
+{"result": {"content": [{"type": "text", "text": "{\n  \"id\": \"L-f9440c10\",\n  \"action\": \"created\",\n  \"anchors\": [\n    \"make\"\n  ],\n  \"store\": \"project\"\n}"}], "isError": false}}

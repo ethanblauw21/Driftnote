@@ -34,6 +34,11 @@ If the `relatehack-lessons` MCP tools are available (`docs/dogfooding.md`):
   - `not_applicable` if it couldn't inform this change, even if it's correct (this never counts against the
     lesson);
   - `wrong` if it's false (this retires it), or `supersede` it if you know the correct version.
+- When a shell command fails or surprises you because of the environment (execution policy, a missing `.cmd`
+  shim, Git Bash path mangling, a tool that behaves differently here), `remember` it with a command anchor:
+  `cmd:<program>` plus any arguments it depends on (`cmd:git push --force`), and `where` (`os:windows`,
+  `shell:powershell`) when it only holds there. If it holds for every project on this machine, tell the user they
+  can share it with `relatehack promote <id>`; never promote it yourself.
 - Don't write lessons about the task in hand, only about how the code behaves.
 
 ## Commands
@@ -120,6 +125,14 @@ Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent ho
     (the constants a function reads) and `read by` (the functions reading a constant), and counts toward degree.
   - Renames are re-anchored by `shape_hash` (the body with its own name masked) and moves by `body_hash`, as
     proposals only.
+- **Commands** (`commands.py`). A command anchor is `(:Anchor {kind: 'command', command, args, where})-[:ON]->
+  (:Command {id: 'cmd:<program>'})`; `:Command` isn't `:Code`, so the ingest sweep never touches it. The parser
+  splits a Bash or PowerShell command line into invocations (program, args, shell). It skips env assignments,
+  wrappers and shell keywords, normalises `C:\\x\\npx.CMD` to `npx`, and looks inside `bash -c`,
+  `powershell -Command/-File` and `cmd /c`. A lesson matches when an invocation runs its program with its args as
+  an in-order subsequence, in an environment its `where` allows (os, host, shell). The **machine store**
+  (`RELATEHACK_USER_STORE`, default `~/.relatehack/user.rl`, repo id `_machine`) holds command lessons for every
+  project on the machine. Only the user writes it, with `relatehack promote`. Tests set it to `off`.
 - **Hook** (`hook.py`). The agent-neutral core plus a Claude Code adapter (`relatehack-hook claude-code`). Fails
   open: any error or a busy store means no output and exit 0. It never loads the embedder.
 - **MCP** (`mcp_server.py`). Fixed-Cypher, read-only template tools return rows plus `path:start-end` citations.
