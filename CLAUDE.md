@@ -28,8 +28,11 @@ measured results and the next-steps list live in `docs/decisions.md`; read it be
 If the `relatehack-lessons` MCP tools are available (`docs/dogfooding.md`):
 - When you make a mistake, hit surprising behaviour, or the user corrects you about specific code, call
   `remember`: one line, anchored to the symbols it's about. Use `reindex` first if the code is new this turn.
-- When the hook shows a lesson that changed what you did, send `feedback helped`. Send `wrong` if it's false, or
-  `supersede` it if you know the correct version.
+- When the hook shows a lesson, send `feedback` for it with the file you were changing as `path`:
+  - `helped` if it changed what you did;
+  - `not_applicable` if it couldn't inform this change, even if it's correct (this never counts against the
+    lesson);
+  - `wrong` if it's false (this retires it), or `supersede` it if you know the correct version.
 - Don't write lessons about the task in hand, only about how the code behaves.
 
 ## Commands

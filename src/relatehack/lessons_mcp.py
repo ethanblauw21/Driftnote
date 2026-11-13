@@ -78,10 +78,11 @@ def build(ctx: Ctx) -> FastMCP:
         return {"lessons": ctx.run(lambda con: L.list_lessons(con.cursor(), ctx.repo, state))}
 
     @mcp.tool(annotations=WRITE, description=(
-        "Report what a shown lesson did: helped|ignored|wrong. 'wrong' retires it so it stops appearing; "
-        "if you know the correct version, use supersede instead."))
-    def feedback(id: str, outcome: str, note: str = "", session: str | None = None) -> dict:
-        return ctx.run(lambda con: L.feedback(con, id, outcome, session, note), write=True)
+        "Report what a lesson did at one showing. helped: it changed what you did. not_applicable: it couldn't "
+        "inform this change (never counts against the lesson). wrong: it's false, and retires it. If you know "
+        "the correct version, use supersede instead of wrong. path: the file you were changing."))
+    def feedback(id: str, outcome: str, note: str = "", path: str | None = None, session: str | None = None) -> dict:
+        return ctx.run(lambda con: L.feedback(con, id, outcome, session, note, path), write=True)
 
     @mcp.tool(annotations=WRITE, description=(
         "Replace a lesson with a corrected one. anchors default to the old lesson's current targets."))

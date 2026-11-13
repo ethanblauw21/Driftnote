@@ -52,7 +52,9 @@ The hook only shows lessons; somebody has to write them. `CLAUDE.md` asks the ag
 
 - `remember` a lesson when it hits a mistake, a surprising behaviour, or a correction from you about specific code,
   anchored to the symbols it's about;
-- send `feedback helped|ignored|wrong` when a shown lesson mattered (`wrong` retires it);
+- send `feedback` for each lesson it's shown: `helped` if it changed what the agent did, `not_applicable` if it
+  couldn't inform this change (this never counts against the lesson), and `wrong` if it's false (this retires
+  it);
 - `supersede` a lesson it can correct.
 
 You can do the same by hand:
@@ -61,7 +63,7 @@ You can do the same by hand:
 relatehack remember "never hold a store open in a server" -a src/relatehack/env.py::store --store .relatehack/graph.rl
 relatehack lessons --store .relatehack/graph.rl                        # list
 relatehack lessons src/relatehack/env.py --lines 40-55 --store ...     # what the hook would show
-relatehack feedback L-xxxxxxxx wrong --note "..." --store ...
+relatehack feedback L-xxxxxxxx not_applicable --path src/app.py --store ...
 relatehack reanchor --store ...                                       # renamed or moved code
 relatehack export-lessons --store ... --out lessons/seed.jsonl         # share lessons via the repo
 ```

@@ -330,3 +330,35 @@ def test_import_dry_run_writes_nothing_and_reports_each_bad_line(world):
         assert L.list_lessons(con.cursor(), "fx") == []
     with env.store(world.store, write=True) as con:
         assert L.import_(con, "fx", recs)["created"] == 1
+
+
+def test_not_applicable_is_recorded_per_showing_but_never_counts_against_the_lesson(world):
+    lid = world.remember("fail raises ValueError, not RuntimeError", [FAIL])["id"]
+    with env.store(world.store, write=True) as con:
+        a = L.feedback(con, lid, "not_applicable", session="s1", path="pkg/core.py", note="comment-only edit")
+        b = L.feedback(con, lid, "ignored", session="s1")  # the old name maps to not_applicable
+        c = L.feedback(con, lid, "helped", session="s2", path="pkg/util.py")
+    assert (a["counted"], b["outcome"], c["counted"]) == (False, "not_applicable", True)
+    with env.store(world.store) as con:
+        cur = con.cursor()
+        cur.execute("MATCH (l:Lesson {id: $id}) RETURN l.fb_helped AS h, l.fb_not_applicable AS na, l.state AS st",
+                    {"id": lid})
+        assert cur.fetchall() == [{"h": 1, "na": None, "st": "active"}]
+        cur.execute("MATCH (s:Session)-[r:SAW]->(:Lesson {id: $id}) RETURN s.id AS s, r.outcome AS o, r.path AS p "
+                    "ORDER BY r.at", {"id": lid})
+        assert cur.fetchall() == [{"s": "s1", "o": "not_applicable", "p": "pkg/core.py"},
+                                  {"s": "s1", "o": "not_applicable", "p": None},
+                                  {"s": "s2", "o": "helped", "p": "pkg/util.py"}]
+    with pytest.raises(L.LessonError, match="outcome"):
+        with env.store(world.store, write=True) as con:
+            L.feedback(con, lid, "meh")
+
+
+def test_feedback_without_a_session_is_still_kept(world):
+    lid = world.remember("fail raises ValueError, not RuntimeError", [FAIL])["id"]
+    with env.store(world.store, write=True) as con:
+        L.feedback(con, lid, "helped")
+    with env.store(world.store) as con:
+        cur = con.cursor()
+        cur.execute("MATCH (s:Session)-[:SAW]->(:Lesson {id: $id}) RETURN s.id AS s", {"id": lid})
+        assert cur.fetchall() == [{"s": "unattributed"}]

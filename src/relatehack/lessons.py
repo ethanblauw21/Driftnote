@@ -30,7 +30,12 @@ from .store.ingest import now_ms
 
 KINDS = ("pitfall", "convention", "fix", "fact")
 POLARITIES = ("do", "dont")
-OUTCOMES = ("helped", "ignored", "wrong")
+# What happened at one showing of a lesson. `not_applicable` replaced `ignored` (2026-11-13), which mixed up
+# "this lesson didn't apply to the change" with "it applied and wasn't followed"; only the second should count
+# against a lesson, and the first is by far the common case (any edit a correct lesson can't inform).
+OUTCOMES = ("helped", "not_applicable", "wrong")
+OUTCOME_ALIASES = {"ignored": "not_applicable"}
+COUNTED = ("helped", "wrong")  # lesson-level counters; not_applicable lives on the showing only
 STATUS_RANK = {"fresh": 0, "drifted": 1, "stale": 2, "orphaned": 3}
 MAX_TEXT = 240
 CONF_FLOOR = 0.9
@@ -166,24 +171,32 @@ def supersede(con, old_id: str, text: str, anchors: list[str] | None = None, kin
     return {**new, "superseded": old_id}
 
 
-def feedback(con, lesson_id: str, outcome: str, session: str | None = None, note: str = "") -> dict:
-    """Record what happened when a lesson was shown. `wrong` retires the lesson: a pointer an agent has shown
-    to be false must stop appearing. `helped` and `ignored` are counted for eval and ranking."""
+def feedback(con, lesson_id: str, outcome: str, session: str | None = None, note: str = "",
+             path: str | None = None) -> dict:
+    """Record what happened at one showing of a lesson. Every report is its own (:Session)-[:SAW {at, outcome,
+    note, path}]->(:Lesson) edge, so outcomes stay tied to the change they were about.
+      helped          the lesson changed what the agent did; counted on the lesson
+      not_applicable  correct or not, it couldn't inform this change; recorded on the showing only and never
+                      counts against the lesson
+      wrong           the lesson is false; counted, and the lesson is retired so it stops appearing
+    `ignored` is accepted as the old name for not_applicable."""
+    outcome = OUTCOME_ALIASES.get(outcome, outcome)
     if outcome not in OUTCOMES:
         raise LessonError(f"outcome must be one of {OUTCOMES}")
     cur = con.cursor()
     _lesson_row(cur, lesson_id)
     now = now_ms()
-    _rows(cur, f"MATCH (l:Lesson {{id: $id}}) SET l.fb_{outcome} = coalesce(l.fb_{outcome}, 0) + 1, "
-               "l.updated_at = $now", {"id": lesson_id, "now": now})
+    if outcome in COUNTED:
+        _rows(cur, f"MATCH (l:Lesson {{id: $id}}) SET l.fb_{outcome} = coalesce(l.fb_{outcome}, 0) + 1, "
+                   "l.updated_at = $now", {"id": lesson_id, "now": now})
     if outcome == "wrong":
         _rows(cur, "MATCH (l:Lesson {id: $id}) SET l.state = 'retired', l.retired_note = $note",
               {"id": lesson_id, "note": note})
-    if session:
-        _rows(cur, "MERGE (s:Session {id: $s}) ON CREATE SET s.started_at = $now WITH s "
-                   "MATCH (l:Lesson {id: $id}) CREATE (s)-[:SAW {at: $now, outcome: $o, note: $note}]->(l)",
-              {"s": session, "id": lesson_id, "now": now, "o": outcome, "note": note})
-    return {"id": lesson_id, "outcome": outcome, "state": "retired" if outcome == "wrong" else "active"}
+    _rows(cur, "MERGE (s:Session {id: $s}) ON CREATE SET s.started_at = $now WITH s "
+               "MATCH (l:Lesson {id: $id}) CREATE (s)-[:SAW {at: $now, outcome: $o, note: $note, path: $path}]->(l)",
+          {"s": session or "unattributed", "id": lesson_id, "now": now, "o": outcome, "note": note, "path": path})
+    return {"id": lesson_id, "outcome": outcome, "counted": outcome in COUNTED,
+            "state": "retired" if outcome == "wrong" else "active"}
 
 
 def reanchor_proposals(cur, repo: str) -> list[dict]:

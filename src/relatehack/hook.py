@@ -117,10 +117,11 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
         span = "" if ranges is None else " " + ", ".join(f"{a}-{b}" if a != b else f"{a}" for a, b in ranges)
         lines.append(f"relatehack lessons for {rel}{span} (status: fresh | drifted | stale = code changed since "
                      "the lesson | orphaned = code gone; detail: lesson tool or `relatehack lesson <id>`; "
-                     "report: feedback helped|ignored|wrong):")
+                     "report: feedback helped|not_applicable|wrong):")
         lines += ["  " + p.line() for p in ptrs]
     if cfg.log:
-        _log(cfg.log, {"at": time.time(), "tool": event.get("tool"), "repo": repo, "path": rel, "ranges": ranges,
+        _log(cfg.log, {"at": time.time(), "session": event.get("session"), "tool": event.get("tool"), "repo": repo,
+                       "path": rel, "ranges": ranges,
                        "shown": [{"id": p.id, "status": p.status, "hops": p.hops, "dir": p.dir} for p in ptrs],
                        "tiers": live.tiers if live else None, "ms": round((time.perf_counter() - t0) * 1000, 1)})
     return lines
@@ -138,6 +139,13 @@ def _log(path: str, rec: dict) -> None:
 
 def from_claude_code(payload: dict) -> dict | None:
     """Claude Code PreToolUse payload -> core event."""
+    ev = _from_claude_code(payload)
+    if ev is not None:
+        ev["session"] = payload.get("session_id")  # joins hook.jsonl showings with SAW feedback in eval
+    return ev
+
+
+def _from_claude_code(payload: dict) -> dict | None:
     tool, ti = payload.get("tool_name"), payload.get("tool_input") or {}
     path = ti.get("file_path")
     if not path:

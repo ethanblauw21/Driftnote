@@ -169,11 +169,19 @@
   Tier 1 (mtime, size) settled every file on NTFS. The lookup took 33–39 ms in-process.
 - **End to end** (observed, n=1): after that Edit, Claude mentioned the store-lock lesson unprompted. PreToolUse
   `additionalContext` reaches the model before the tool runs.
+- **The first agent feedback exposed an ambiguous outcome** (observed, n=1). After a comment-only edit, Claude
+  correctly judged both shown lessons as accurate but unable to inform the change. It offered `ignored`, which would
+  have counted against two good lessons. `ignored` mixed up "didn't apply to this change" with "applied and wasn't
+  followed". The outcomes are now `helped | not_applicable | wrong`. Every report is its own `SAW` edge carrying
+  `path`. Only `helped` and `wrong` are counted on the lesson, and `ignored` is accepted as an alias. The hook log
+  now records the Claude Code `session_id`, so showings in `hook.jsonl` can be joined to `SAW` feedback in eval.
 - `setup-claude` now puts `.relatehack/` and `settings.local.json` in `.git/info/exclude`, so other repos (work repos
   in particular) can't commit them.
 
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
+- Candidate, pending log evidence: stay silent on comment-only or whitespace-only Edits. PreToolUse sees
+  `old_string` and `new_string`, so the hook can tell when no code changes.
 - The lesson gold set and eval 2 (hook retrieval vs a 0-hop baseline), including caller-at-2-hops against
   caller-at-1-hop.
 - Phase 2: non-code anchors (External, then Command), sessions and SAW logging in the hook, behaviour A/B.
