@@ -154,7 +154,7 @@ def run(calls: list[dict], reports: list[dict], window_s: float = WINDOW_S) -> d
         groups[_hop_group(r)].append(r)
     lessons: dict[str, list[dict]] = defaultdict(list)
     for r in shown:
-        lessons[r["lesson"]].append(r)
+        lessons[r["lesson"] or "?"].append(r)
     code = [r for r in shown if r["dir"] != "command"]
     graph = [r for r in code if r["hops"] and r["hops"] > 0]
     base = [r for r in code if r["hops"] == 0]
@@ -175,7 +175,7 @@ def run(calls: list[dict], reports: list[dict], window_s: float = WINDOW_S) -> d
         "by_status": {k: _bucket([r for r in shown if r["status"] == k])
                       for k in sorted({r["status"] for r in shown if r["status"]})},
         "by_tool": {k: _bucket([r for r in shown if r["tool"] == k]) for k in sorted({r["tool"] or "?" for r in shown})},
-        "by_lesson": {k: _bucket(v) for k, v in sorted(lessons.items(), key=lambda kv: (-len(kv[1]), str(kv[0])))},
+        "by_lesson": {k: _bucket(v) for k, v in sorted(lessons.items(), key=lambda kv: (-len(kv[1]), kv[0]))},
         "baseline_0hop": _bucket(base),
         "commands": _bucket([r for r in shown if r["dir"] == "command"]),
         "graph_added": {**_bucket(graph), "lessons_helped_only_via_graph": distinct_helped_graph_only},

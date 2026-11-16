@@ -72,21 +72,22 @@ def test_run_splits_baseline_and_graph():
 
 def test_by_lesson_counts_each_showing_once():
     calls = [_call(100, "s", "a.py", [("L-1", 0, "here"), ("L-2", 1, "callee")]),
-             _call(200, "s", "a.py", [("L-1", 0, "here")]),
-             _call(300, "s", "b.py", [("L-1", 2, "caller")])]
-    reps = [_rep("L-1", 210, "helped", "s"), _rep("L-1", 310, "not_applicable", "s"), _rep("L-2", 120, "wrong", "s")]
+             _call(200, "s", "b.py", [("L-1", 0, "here")]),
+             _call(300, "s", "c.py", [("L-3", 2, "caller")])]
+    reps = [_rep("L-1", 210, "helped", "s"), _rep("L-2", 220, "not_applicable", "s"), _rep("L-9", 230, "wrong", "s")]
     res = E.run(calls, reps)
     by = res["by_lesson"]
-    assert list(by) == ["L-1", "L-2"]  # most shown first
     one = by["L-1"]
-    assert (one["shown"], one["helped"], one["not_applicable"], one["wrong"], one["unreported"]) == (3, 1, 1, 0, 1)
-    two = by["L-2"]
-    assert (two["shown"], two["wrong"], two["unreported"]) == (1, 1, 0)
+    assert (one["shown"], one["helped"], one["unreported"], one["not_applicable"], one["wrong"]) == (2, 1, 1, 0, 0)
+    assert by["L-2"]["shown"] == 1 and by["L-2"]["not_applicable"] == 1
+    assert by["L-3"]["shown"] == 1 and by["L-3"]["unreported"] == 1
+    assert "L-9" not in by  # reported but never shown: an orphan, not a lesson row
+    assert list(by) == ["L-1", "L-2", "L-3"]  # most shown first, ties by id
     assert sum(b["shown"] for b in by.values()) == res["pointers"]["shown"]  # each showing counted once
-    assert sum(b["unreported"] for b in by.values()) == res["pointers"]["unreported"]
-    assert E.run([], [])["by_lesson"] == {}
+    for o in E.OUTCOMES:
+        assert sum(b[o] for b in by.values()) == res["pointers"][o]
     md = E.render(res)
-    assert "| lesson | shown |" in md and "| L-1 | 3 | 1 | 1 | 0 | 1 |" in md
+    assert "| lesson | shown |" in md and any(ln.startswith("| L-1 | 2 | 1 |") for ln in md.splitlines())
 
 
 def test_load_log_filters(tmp_path):
