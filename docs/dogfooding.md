@@ -13,6 +13,8 @@ From the repo root, with the venv installed (`uv pip install --python .venv -e "
 
 The command does three things:
 
+0. **Checks the hook runs** (`relatehack-hook check`) and that the MCP entry points exist. If not, it stops
+   before changing anything. A missing hook would otherwise fail silently, since PreToolUse fails open.
 1. **Indexes the repo** (no embeddings, about a second) into `.relatehack/graph.rl`.
 2. **Imports `lessons/seed.jsonl`**: lessons committed to the repo, re-anchored to the code in this checkout.
    Dedupe makes a second import harmless.
@@ -22,6 +24,10 @@ The command does three things:
      tool runs (code lessons for file tools, command lessons for shell commands);
    - a `Stop` hook that re-indexes at the end of each turn, so code written that turn can be anchored and drift
      shows up.
+
+With `--claude-md` it also writes the agent's lessons instructions into `CLAUDE.md`, or into `CLAUDE.local.md`
+with `--claude-md CLAUDE.local.md` (kept out of git). Without the flag it prints the block if neither file has
+it. Without those instructions the agent sees lessons but never sends feedback or writes new ones.
 
 It keeps any settings you already have. Then run the two `claude mcp add --scope local ...` commands it prints.
 They register:

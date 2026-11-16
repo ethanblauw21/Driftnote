@@ -19,12 +19,86 @@ import sys
 from pathlib import Path, PureWindowsPath
 
 MATCHER = "Read|Edit|MultiEdit|Write|Bash|PowerShell"
+BEGIN, END = "<!-- relatehack:lessons begin -->", "<!-- relatehack:lessons end -->"
+# What the agent needs to be told for the lessons to work: without it the hook's pointers are shown but no
+# feedback is sent and nothing new is learned, so eval 2 has nothing to count (found rolling out to a second
+# project, 2026-11-13). Kept in step with this repo's own CLAUDE.md section.
+LESSONS_BLOCK = """## Lessons (relatehack)
+
+The relatehack hook shows lesson pointers before Read, Edit, Bash and PowerShell calls, and the
+`relatehack-lessons` MCP tools write them.
+- When you make a mistake, hit surprising behaviour, or the user corrects you about specific code, call
+  `remember`: one line, anchored to the symbols it's about. Use `reindex` first if the code is new this turn.
+- When the hook shows a lesson, send `feedback` for it with the file you were changing as `path`:
+  - `helped` if it changed what you did (this also re-verifies it against the current code, so only send it when
+    you actually checked the lesson still holds);
+  - `not_applicable` if it couldn't inform this change, even if it's correct (this never counts against the
+    lesson);
+  - `wrong` if it's false (this retires it), or `supersede` it if you know the correct version.
+- When a shell command fails or surprises you because of the environment (execution policy, a missing `.cmd`
+  shim, Git Bash path mangling, a tool that behaves differently here), `remember` it with a command anchor:
+  `cmd:<program>` plus any arguments it depends on (`cmd:git push --force`), and `where` (`os:windows`,
+  `shell:powershell`) when it only holds there. If it holds for every project on this machine, tell the user they
+  can share it with `relatehack promote <id>`; never promote it yourself.
+- Don't write lessons about the task in hand, only about how the code behaves.
+"""
+
+
+class SetupError(RuntimeError):
+    pass
+
+
+def _check_exes() -> str:
+    """The hook must exist and run: PreToolUse fails open, so a missing or broken exe just means lessons stop
+    showing, silently (found dogfooding, 2026-11-13: a Windows reinstall deleted relatehack-hook.exe and lessons
+    vanished for an hour). Returns the hook's own report."""
+    missing = [str(_exe(n)) for n in ("relatehack-hook", "relatehack-lessons-mcp", "relatehack-mcp")
+               if not _exe(n).exists()]
+    if missing:
+        raise SetupError("missing entry points: " + ", ".join(missing) + ". Reinstall: uv pip install --python "
+                         f"{Path(sys.executable).parent.parent} -e . (on Windows, first stop every relatehack MCP "
+                         "server using this venv, or the reinstall fails on the locked .exe)")
+    kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+    try:
+        out = subprocess.run([str(_exe("relatehack-hook")), "check"], capture_output=True, text=True,
+                             stdin=subprocess.DEVNULL, timeout=60, **kw)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise SetupError(f"relatehack-hook did not run: {e}") from e
+    if out.returncode != 0 or "ok" not in out.stdout:
+        raise SetupError(f"relatehack-hook check failed (exit {out.returncode}): "
+                         f"{(out.stderr or out.stdout).strip()[:400]}")
+    return out.stdout.strip()
+
+
+def _claude_md(root: Path, name: str | None) -> dict:
+    """Write LESSONS_BLOCK into root/<name> between markers (replacing an older marked block), or with no name
+    just report whether the agent instructions are there. A file that already has its own unmarked section is
+    left alone."""
+    files = [root / "CLAUDE.md", root / "CLAUDE.local.md"]
+    present = [f.name for f in files if f.exists() and (BEGIN in (t := f.read_text(encoding="utf-8"))
+                                                        or "relatehack-lessons" in t)]
+    if name is None:
+        return {"status": "present" if present else "missing", "in": present}
+    path = root / name
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    block = f"{BEGIN}\n{LESSONS_BLOCK}{END}\n"
+    if BEGIN in text and END in text:
+        head, rest = text.split(BEGIN, 1)
+        new = head + block + rest.split(END, 1)[1].lstrip("\n")
+    elif "relatehack-lessons" in text:
+        return {"status": "present", "in": [name], "note": "unmarked section left as it is"}
+    else:
+        new = text + ("\n" if text and not text.endswith("\n") else "") + ("\n" if text else "") + block
+    if new == text:
+        return {"status": "unchanged", "in": [name]}
+    path.write_text(new, encoding="utf-8")
+    return {"status": "written", "in": [name]}
 # Per-machine files that must never be committed to the repo being set up. They go in .git/info/exclude,
 # git's local ignore list, so the repo's own .gitignore is left untouched.
 LOCAL_ONLY = (".relatehack/", ".claude/settings.local.json")
 
 
-def _exclude_locally(root: Path) -> str | None:
+def _exclude_locally(root: Path, extra: tuple = ()) -> str | None:
     """Add LOCAL_ONLY to the repo's .git/info/exclude. Returns the exclude file's path, or None outside git."""
     kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
     try:
@@ -37,7 +111,7 @@ def _exclude_locally(root: Path) -> str | None:
         path = root / path
     path.parent.mkdir(parents=True, exist_ok=True)
     have = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    missing = [p for p in LOCAL_ONLY if p not in have]
+    missing = [p for p in (*LOCAL_ONLY, *extra) if p not in have]
     if missing:
         with open(path, "a", encoding="utf-8") as f:
             if have and have[-1].strip():
@@ -89,8 +163,10 @@ def _ensure_hook(hooks: dict, event: str, matcher: str | None, command: str) -> 
     return True
 
 
-def setup(root: Path, repo: str | None = None, store: str | None = None, index: bool = True) -> dict:
+def setup(root: Path, repo: str | None = None, store: str | None = None, index: bool = True,
+          claude_md: str | None = None) -> dict:
     root = root.resolve()
+    hook_check = _check_exes()
     repo = repo or root.name
     store_path = Path(store).resolve() if store else root / ".relatehack" / "graph.rl"
     store_path.parent.mkdir(parents=True, exist_ok=True)
@@ -138,6 +214,9 @@ def setup(root: Path, repo: str | None = None, store: str | None = None, index: 
            # find_symbol's default vector arm needs embeddings (`relatehack index ... --embedder jina`);
            # callers, callees, blast_radius, symbol and source work on the plain index.
            f"claude mcp add --scope local relatehack-code -e RELATEHACK_STORE={store_path} -- {_exe('relatehack-mcp')}"]
+    instructions = _claude_md(root, claude_md)
+    if claude_md == "CLAUDE.local.md":
+        _exclude_locally(root, extra=("CLAUDE.local.md",))
     return {"repo": repo, "store": str(store_path), "indexed": indexed, "git_excluded_in": excluded,
-            "settings": str(settings_path),
-            "settings_changed": changed, "mcp_commands": mcp}
+            "hook": hook_check, "settings": str(settings_path), "settings_changed": changed,
+            "agent_instructions": instructions, "mcp_commands": mcp}

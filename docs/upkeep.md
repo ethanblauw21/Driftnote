@@ -6,7 +6,17 @@ submission date (2026-12-10). Setup itself is in `docs/dogfooding.md`.
 ## After pulling a new main
 
 1. Reinstall if `pyproject.toml` changed: `uv pip install --python .venv -e ".[dev]"`.
-2. Re-run `relatehack setup-claude` in every project that uses the hook, not only this one. It re-indexes
+
+   On Windows, first disable `relatehack-lessons` and `relatehack-code` in `/mcp` in every session using this
+   venv. A running MCP server holds its `.exe` open. uv deletes the entry-point `.exe` files and then fails on the
+   locked one (os error 32), which leaves `relatehack-hook.exe` missing. Every hook then fails. PreToolUse fails
+   open, so lessons just stop showing; in the session where this was found, only the Stop hook's error gave it
+   away. For a single new dependency, `uv pip install --python .venv <pkg>==<pin>` does not touch the `.exe`
+   files. `setup-claude` checks that the hook exists and runs, and fails loudly if it does not, so running it after
+   any reinstall is the quickest way to know.
+2. Re-run `relatehack setup-claude` in every project that uses the hook, not only this one. In a new project add
+   `--claude-md` (or `--claude-md CLAUDE.local.md` to keep it out of git) so the agent gets the lessons
+   instructions; setup prints the block if neither file has it. It re-indexes
    (needed whenever `EXTRACTOR_VERSION` moves), and it rewrites the hook entries if the matcher or the exe path
    changed. Re-running it is safe. It should never leave two relatehack hook groups behind; if you see lessons
    listed twice, that is a bug.
@@ -14,10 +24,9 @@ submission date (2026-12-10). Setup itself is in `docs/dogfooding.md`.
 
 ## Every working session
 
-The agent does most of this if the project's `CLAUDE.md` tells it to. This repo's does. Any other project using
-the hook needs the same block copied into its own `CLAUDE.md` (the "Lessons while working on this repo" section,
-with the repo name changed). Without it, the agent sees the pointers but does not send feedback or write lessons,
-and eval 2 has nothing to count.
+The agent does most of this if the project's `CLAUDE.md` (or `CLAUDE.local.md`) tells it to. This repo's does,
+and `setup-claude --claude-md` writes the same block into any other project. Without it, the agent sees the
+pointers but does not send feedback or write lessons, and eval 2 has nothing to count.
 
 - Feedback on every lesson the hook shows: `helped`, `not_applicable` or `wrong`. Unreported showings count as
   `unreported`, which tells us nothing. This is the one habit the numbers depend on.

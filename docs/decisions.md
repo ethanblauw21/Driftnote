@@ -373,6 +373,17 @@
   A PowerShell `curl` matches lessons on `cmd:curl` and on `cmd:invoke-webrequest`, which is the classic 5.1
   trap.
 
+### 2026-11-13 (setup checks, from rolling out to a second project)
+- A Windows reinstall while MCP servers were running deleted the entry-point `.exe` files and then failed on the
+  locked one, which left `relatehack-hook.exe` missing. Lessons silently stopped showing for about an hour
+  (measured from the session; only the Stop hook's error showed it). `setup-claude` now runs
+  `relatehack-hook check` first and stops, changing nothing, if the hook is missing or broken. `upkeep.md` says
+  to stop the MCP servers before reinstalling.
+- The second project's agent had no lessons instructions, so no feedback would have been recorded.
+  `setup-claude --claude-md [CLAUDE.md|CLAUDE.local.md]` writes a marked block. Without the flag, setup prints the
+  block when neither file has it. `CLAUDE.local.md` goes in `.git/info/exclude`.
+- Setup's output now ends by saying a restart, or a `/mcp` reconnect, is needed.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Field types (`self.x = Cls()` in `__init__`, TS field annotations), and members of external bases, as Externals.
