@@ -76,6 +76,39 @@ def test_claude_code_edit_injects_callee_lesson(repo):
     assert "feedback helped|not_applicable|wrong" in ctx["additionalContext"]
 
 
+def test_a_session_sees_each_lesson_once_until_compaction(repo):
+    """Dogfood feedback, 2026-11-17: 10 of 13 showings were two lessons repeating on every Read and Edit."""
+    root, store, lid, e, tmp = repo
+    assert lid in _run(["claude-code"], _edit_step(root), e).stdout
+    assert _run(["claude-code"], _edit_step(root), e).stdout == ""
+    log = [json.loads(x) for x in (tmp / "hook.jsonl").read_text().splitlines()]
+    assert (log[-1]["shown"], log[-1]["repeats"]) == ([], [lid])
+    assert lid in _run(["claude-code"], {**_edit_step(root), "session_id": "sess-2"}, e).stdout
+    assert lid in _run(["claude-code"], _edit_step(root), {**e, "RELATEHACK_DEDUPE": "0"}).stdout
+    compacted = {"hook_event_name": "SessionStart", "source": "compact", "session_id": "sess-1", "cwd": str(root)}
+    assert _run(["forget"], compacted, e).returncode == 0
+    assert lid in _run(["claude-code"], _edit_step(root), e).stdout
+    assert hook.forget({"session_id": "never-seen"}, hook.Config(store=store)) is False
+
+
+def test_dedupe_makes_room_for_unseen_lessons_and_covers_commands(repo):
+    root, store, lid, e, tmp = repo
+    with env.store(store, write=True) as con:
+        more = [L.remember(con, "fx", f"step note {i}", [STEP])["id"] for i in range(hook.MAX_POINTERS)]
+        cmd = L.remember(con, "fx", "git: use the wrapper", ["cmd:git"])["id"]
+    cfg = hook.Config(store=store, repo="fx", root=root, log=str(tmp / "hook.jsonl"))
+    ev = {"tool": "Edit", "path": str(root / "pkg" / "core.py"), "old_strings": ['        print("x")'],
+          "session": "s"}
+    first = "\n".join(hook.pointers_for(ev, cfg))
+    assert all(i in first for i in more) and lid not in first  # 5 at 0 hops outrank the 1-hop lesson
+    second = "\n".join(hook.pointers_for(ev, cfg))
+    assert lid in second and not any(i in second for i in more)
+    bash = {"tool": "Bash", "command": "git status && git log", "shell": "bash", "session": "s"}
+    assert cmd in "\n".join(hook.pointers_for(bash, cfg))
+    assert hook.pointers_for(bash, cfg) == []
+    assert hook.pointers_for({**bash, "session": None}, cfg) != []  # no session id: no dedupe
+
+
 def test_claude_code_nothing_to_say_prints_nothing(repo):
     root, store, lid, e, tmp = repo
     payload = {"tool_name": "Read", "cwd": str(root), "tool_input": {"file_path": str(root / "app.py")}}
@@ -162,6 +195,8 @@ def test_setup_claude_is_idempotent_and_keeps_existing_settings(tmp_path):
     assert [g["matcher"] for g in s["hooks"]["PreToolUse"]] == ["Bash", "Read|Edit|MultiEdit|Write|Bash|PowerShell"]
     assert s["env"]["RELATEHACK_REPO"] == "fx" and s["env"]["RELATEHACK_STORE"].endswith("graph.rl")
     assert "reindex" in s["hooks"]["Stop"][0]["hooks"][0]["command"]
+    [compact] = s["hooks"]["SessionStart"]
+    assert compact["matcher"] == "compact" and "forget" in compact["hooks"][0]["command"]
     assert setup(root)["settings_changed"] is False
 
 

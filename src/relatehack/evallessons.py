@@ -12,6 +12,9 @@ The headline is what the graph adds over a 0-hop baseline: a 0-hop hook (lessons
 symbols only) would have shown exactly the `hops == 0` pointers, so every `helped` at `hops >= 1` is a lesson only
 the graph walk found, and every `not_applicable` at `hops >= 1` is noise the walk added.
 
+A lesson shown again in the same session (before the hook showed each lesson once per session) inflates both
+`shown` and `not_applicable`, so `distinct` also counts each (session, lesson) pair once, with its best outcome.
+
 All numbers here are measured. Counts are small, so rates come with Wilson 95% intervals."""
 from __future__ import annotations
 
@@ -25,6 +28,8 @@ from .evalcode import RESULTS, stamp
 
 OUTCOMES = ("helped", "not_applicable", "wrong", "unreported")
 WINDOW_S = 2 * 3600
+# A (session, lesson) pair takes the first of these outcomes any of its showings got.
+PAIR_ORDER = ("wrong", "helped", "not_applicable", "unreported")
 
 
 def load_log(path: str | Path, since: float | None = None, exclude_sessions: set[str] | None = None) -> list[dict]:
@@ -102,6 +107,18 @@ def join(shown: list[dict], reports: list[dict], window_s: float = WINDOW_S) -> 
     return shown, orphans
 
 
+def distinct(shown: list[dict]) -> list[dict]:
+    """One row per (session, lesson): the first showing, with the pair's best outcome. Showings without a
+    session stay separate, because nothing says they were the same agent."""
+    pairs: dict[tuple, dict] = {}
+    for i, s in enumerate(shown):
+        key = (s["session"], s["lesson"]) if s["session"] else (None, i)
+        cur = pairs.setdefault(key, dict(s))
+        if PAIR_ORDER.index(s["outcome"]) < PAIR_ORDER.index(cur["outcome"]):
+            cur["outcome"], cur["note"] = s["outcome"], s["note"]
+    return list(pairs.values())
+
+
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
     if n == 0:
         return None
@@ -147,8 +164,10 @@ def run(calls: list[dict], reports: list[dict], window_s: float = WINDOW_S) -> d
                   "sessions": len({c.get("session") for c in calls if c.get("session")}),
                   "by_tool": dict(Counter(c.get("tool") or "?" for c in calls)),
                   "outcome": dict(outcomes), "needle_missing": sum(1 for c in calls if c.get("needle_missing")),
+                  "repeats_held_back": sum(len(c.get("repeats") or ()) for c in calls),
                   "ms_p50": pct(0.5), "ms_p95": pct(0.95)},
         "pointers": _bucket(shown),
+        "distinct": _bucket(distinct(shown)),
         "by_hops": {k: _bucket(v) for k, v in sorted(groups.items())},
         "by_status": {k: _bucket([r for r in shown if r["status"] == k])
                       for k in sorted({r["status"] for r in shown if r["status"]})},
@@ -171,11 +190,14 @@ def render(res: dict) -> str:
     out = [f"# Eval 2: lesson pointers in use (measured, {res['stamp']['at']}, {res['stamp']['git_sha']})", "",
            f"Hook calls: {c['total']} in {c['sessions']} sessions ({c['by_tool']}); {c['with_pointers']} showed "
            f"at least one pointer. Outcomes: {c['outcome']}. Edits whose old_string wasn't on disk: "
-           f"{c['needle_missing']}. Latency p50 {c['ms_p50']} ms, p95 {c['ms_p95']} ms.", "",
-           "helped rate = helped / reported, Wilson 95% interval. Unreported is not unhelpful.", "",
+           f"{c['needle_missing']}. Repeats held back (already shown in the session): {c.get('repeats_held_back', 0)}. "
+           f"Latency p50 {c['ms_p50']} ms, p95 {c['ms_p95']} ms.", "",
+           "helped rate = helped / reported, Wilson 95% interval. Unreported is not unhelpful. distinct counts "
+           "each (session, lesson) pair once, with its best outcome.", "",
            "| group | shown | helped | not applicable | wrong | unreported | helped rate |",
            "|---|---|---|---|---|---|---|",
            "| all pointers " + _fmt(res["pointers"]),
+           "| distinct (session, lesson) " + _fmt(res["distinct"]),
            "| 0-hop baseline " + _fmt(res["baseline_0hop"]),
            "| added by graph walk " + _fmt(res["graph_added"]),
            "| command lessons " + _fmt(res["commands"])]

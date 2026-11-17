@@ -11,16 +11,20 @@ Rules the hook keeps, because it runs inside someone else's agent loop:
   no output and exit 0.
 - It opens the store read-only for the one query and closes it (see env.py on Relate's lock).
 - It never loads the embedding model: lesson retrieval is pure graph.
+- It shows each lesson once per session. Repeats are logged, not shown, until the session is compacted.
 
 Config (env vars, so any agent can pass them):
   RELATEHACK_STORE  path to the .rl store (required)
   RELATEHACK_REPO   repo id in the store (default: the repo root's folder name, as `relatehack index` uses)
   RELATEHACK_ROOT   repo root on disk (default: the git top level of the file, then the agent's cwd)
   RELATEHACK_HOOK_LOG  optional JSONL file; every call appends what it showed, for dogfooding review
+  RELATEHACK_DEDUPE    0 shows every lesson on every call, as before once-per-session showing (for eval)
 """
 
+import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -37,6 +41,11 @@ WIDE_READ = 200
 # test (judged, n=1 session). Reading is navigation and the edit is the moment that matters, so Reads show only
 # lessons on the code being read. RELATEHACK_READ_HOPS overrides it, for eval.
 READ_HOPS = 0
+# Once a session has seen a lesson, later calls don't show it again. In the first dogfood run on another repo,
+# 10 of 13 showings were two lessons repeating on every Read and Edit of one change (measured, 2026-11-17), and
+# each repeat drew its own feedback report. The agent already has the text in context; compaction resets it.
+SEEN_DIR = "seen"
+SEEN_KEEP_S = 7 * 86400  # session files older than this are pruned when a new session starts
 
 
 @dataclass
@@ -124,15 +133,19 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
     if str(event.get("tool", "")).lower() == "read":
         hops = int(os.environ.get("RELATEHACK_READ_HOPS", READ_HOPS))
     outcome, error, live = "ok", None, None
+    seen_at = _seen_path(cfg, event.get("session"))
+    seen = _seen_load(seen_at)
     try:
         with env.store(cfg.store, wait=STORE_WAIT) as con:
             cur = con.cursor()
             live = lessons.Live(cur, repo, root)
-            ptrs = lessons.for_location(cur, repo, rel, ranges, n=MAX_POINTERS, live=live, max_hops=hops)
+            ptrs = lessons.for_location(cur, repo, rel, ranges, n=MAX_POINTERS + len(seen), live=live,
+                                        max_hops=hops)
     except env.StoreBusy:
         ptrs, outcome = [], "busy"
     except Exception as e:  # noqa: BLE001 - fail open, but leave a trace
         ptrs, outcome, error = [], "error", _err(e)
+    ptrs, repeats = _drop_seen(ptrs, seen, seen_at)
     lines = []
     if ptrs:
         span = "" if ranges is None else " " + ", ".join(f"{a}-{b}" if a != b else f"{a}" for a, b in ranges)
@@ -145,6 +158,8 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
                "path": rel, "ranges": ranges, "max_hops": hops, "outcome": outcome,
                "shown": [{"id": p.id, "status": p.status, "hops": p.hops, "dir": p.dir} for p in ptrs],
                "tiers": live.tiers if live else None, "ms": round((time.perf_counter() - t0) * 1000, 1)}
+        if repeats:
+            rec["repeats"] = repeats  # matched but not shown: this session has already seen them
         if needle_missing:
             rec["needle_missing"] = True  # old_string not found in the file on disk: fell back to whole file
         if error:
@@ -159,7 +174,7 @@ def command_pointers(event: dict, cfg: Config, cwd: str | None = None, t0: float
 
     t0 = time.perf_counter() if t0 is None else t0
     shell = "powershell" if str(event.get("shell", "")).lower() in ("powershell", "pwsh") else "bash"
-    outcome, error, ptrs, names = "ok", None, [], []
+    outcome, error, ptrs, names, repeats = "ok", None, [], [], []
     try:
         invs = commands.invocations(event["command"], shell)
         names = sorted({i.name for i in invs})
@@ -171,17 +186,19 @@ def command_pointers(event: dict, cfg: Config, cwd: str | None = None, t0: float
         machine = env.user_store_path()
         if machine and Path(machine).exists() and machine != cfg.store:
             sources.append((machine, env.MACHINE_REPO))
+        seen_at = _seen_path(cfg, event.get("session"))
+        shown_before = _seen_load(seen_at)
         seen = set()
         for path, repo in sources if invs else ():
             try:
                 with env.store(path, wait=STORE_WAIT) as con:
-                    for p in lessons.for_command(con.cursor(), repo, invs, ctx, n=MAX_POINTERS):
+                    for p in lessons.for_command(con.cursor(), repo, invs, ctx, n=MAX_POINTERS + len(shown_before)):
                         if p.id not in seen:
                             seen.add(p.id)
                             ptrs.append(p)
             except env.StoreBusy:
                 outcome = "busy"
-        ptrs = ptrs[:MAX_POINTERS]
+        ptrs, repeats = _drop_seen(ptrs, shown_before, seen_at)
     except Exception as e:  # noqa: BLE001 - fail open, but leave a trace
         ptrs, outcome, error = [], "error", _err(e)
     lines = []
@@ -194,10 +211,76 @@ def command_pointers(event: dict, cfg: Config, cwd: str | None = None, t0: float
                "commands": names, "outcome": outcome,
                "shown": [{"id": p.id, "status": p.status, "hops": p.hops, "dir": p.dir} for p in ptrs],
                "ms": round((time.perf_counter() - t0) * 1000, 1)}
+        if repeats:
+            rec["repeats"] = repeats
         if error:
             rec["error"] = error
         _log(cfg.log, rec)
     return lines
+
+
+# ---- once per session ---------------------------------------------------------------------
+
+def _seen_path(cfg: Config, session: str | None) -> Path | None:
+    """The file listing the lessons this session has been shown, next to the store (the machine store's when
+    there's no project store). None, meaning no dedupe, without a session id or with RELATEHACK_DEDUPE=0."""
+    if not session or os.environ.get("RELATEHACK_DEDUPE", "1").strip() == "0":
+        return None
+    from . import env
+    base = cfg.store or env.user_store_path()
+    if not base:
+        return None
+    name = session if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", session) else \
+        hashlib.sha256(session.encode()).hexdigest()[:32]
+    return Path(base).parent / SEEN_DIR / f"{name}.json"
+
+
+def _seen_load(path: Path | None) -> set[str]:
+    try:
+        return set(json.loads(path.read_text(encoding="utf-8"))) if path else set()
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def _drop_seen(ptrs: list, seen: set[str], path: Path | None) -> tuple[list, list[str]]:
+    """-> (pointers to show, ids held back as repeats), and records what's shown. Best effort: two hook calls
+    racing can both show a lesson, which is the old behaviour, not an error."""
+    repeats = [p.id for p in ptrs if p.id in seen]
+    ptrs = [p for p in ptrs if p.id not in seen][:MAX_POINTERS]
+    if path is not None and ptrs:
+        try:
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                _prune(path.parent)
+            tmp = path.with_suffix(f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(sorted(seen | {p.id for p in ptrs})), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError:
+            pass
+    return ptrs, repeats
+
+
+def _prune(folder: Path) -> None:
+    cutoff = time.time() - SEEN_KEEP_S
+    for f in folder.glob("*.json"):
+        try:
+            if f.stat().st_mtime < cutoff:
+                f.unlink()
+        except OSError:
+            pass
+
+
+def forget(payload: dict, cfg: Config | None) -> bool:
+    """Clear a session's shown lessons, so they show again. Claude Code runs this on SessionStart after
+    compaction, when the earlier showings have been summarised away."""
+    path = _seen_path(cfg or Config(store=""), payload.get("session_id"))
+    try:
+        if path is not None and path.exists():
+            path.unlink()
+            return True
+    except OSError:
+        pass
+    return False
 
 
 def _err(e: BaseException) -> str:
@@ -305,6 +388,14 @@ def main(argv: list[str] | None = None) -> int:
             out = claude_code(sys.stdin.read())
             if out:
                 sys.stdout.write(out)
+        elif mode == "forget":
+            payload = {}
+            if not sys.stdin.isatty():
+                try:
+                    payload = json.loads(sys.stdin.read() or "{}")
+                except ValueError:
+                    pass
+            forget(payload, Config.from_env())
         elif mode == "check":  # setup-claude runs this: the exe exists, starts, and can import Relate
             from . import EXTRACTOR_VERSION, env  # noqa: F401  (env imports relate)
             print(f"relatehack-hook ok (extractor {EXTRACTOR_VERSION})")
@@ -324,7 +415,7 @@ def main(argv: list[str] | None = None) -> int:
                         pass
                 print(json.dumps(reindex(cfg, cwd=payload.get("cwd"))), file=sys.stderr)
         else:
-            print("usage: relatehack-hook claude-code|generic|reindex|check  (config via RELATEHACK_STORE etc.)",
+            print("usage: relatehack-hook claude-code|generic|reindex|forget|check  (config via RELATEHACK_STORE etc.)",
                   file=sys.stderr)
             return 2
     except Exception as e:  # never break the agent's tool call

@@ -36,6 +36,21 @@ def test_one_report_per_showing_and_window():
     assert len(orphans) == 1  # a report can't precede its showing
 
 
+def test_distinct_counts_each_session_lesson_pair_once():
+    """Repeats within a session inflate shown and not_applicable (dogfood feedback, 2026-11-17)."""
+    calls = [_call(100 + i, "s1", "a.py", [("L-1", 0, "here"), ("L-2", 0, "here")]) for i in range(3)]
+    calls += [_call(200, "s2", "a.py", [("L-1", 0, "here")]), _call(210, None, "a.py", [("L-1", 0, "here")]),
+              _call(220, None, "a.py", [("L-1", 0, "here")]), _call(230, "s1", "a.py", [], repeats=["L-1", "L-2"])]
+    reps = [_rep("L-1", 150, "not_applicable", "s1"), _rep("L-1", 151, "helped", "s1"),
+            _rep("L-2", 152, "not_applicable", "s1"), _rep("L-2", 153, "not_applicable", "s1")]
+    res = E.run(calls, reps)
+    assert (res["pointers"]["shown"], res["pointers"]["not_applicable"]) == (9, 3)
+    d = res["distinct"]  # (s1, L-1) helped, (s1, L-2) n/a, (s2, L-1), and two showings with no session
+    assert (d["shown"], d["helped"], d["not_applicable"], d["unreported"]) == (5, 1, 1, 3)
+    assert res["calls"]["repeats_held_back"] == 2
+    assert "| distinct (session, lesson) | 5 | 1 | 1 | 0 | 3 |" in E.render(res)
+
+
 def test_run_splits_baseline_and_graph():
     calls = [_call(100, "s", "a.py", [("L-1", 0, "here"), ("L-2", 1, "callee"), ("L-3", 2, "caller")]),
              _call(110, "s", "a.py", [], tool="Read", outcome="busy"),
