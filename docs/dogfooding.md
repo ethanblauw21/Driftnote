@@ -23,7 +23,8 @@ The command does three things:
    - a `PreToolUse` hook on `Read|Edit|MultiEdit|Write|Bash|PowerShell` that shows lesson pointers before the
      tool runs (code lessons for file tools, command lessons for shell commands);
    - a `Stop` hook that re-indexes at the end of each turn, so code written that turn can be anchored and drift
-     shows up.
+     shows up;
+   - a `SessionStart` hook on `compact` that lets lessons show again after the conversation is compacted.
 
 With `--claude-md` it also writes the agent's lessons instructions into `CLAUDE.md`, or into `CLAUDE.local.md`
 with `--claude-md CLAUDE.local.md` (kept out of git). Without the flag it prints the block if neither file has
@@ -54,6 +55,12 @@ Reads show only the lessons on the code being read: no call-graph walk, because 
 edit is the moment that matters. `RELATEHACK_READ_HOPS=1` widens that for experiments. Edits walk up to 2 hops.
 A whole-file Read, or one wider than 200 lines, only shows lessons anchored in that file. Nothing is printed
 when there's nothing to say.
+
+Each lesson shows **once per session**. Later Reads and Edits that match it again leave it out (the agent still
+has it in context) and log it under `repeats` in `hook.jsonl`. After Claude Code compacts the conversation, a
+`SessionStart` hook (`relatehack-hook forget`) clears the session's list so lessons can show again. The list is
+one small file per session in `.relatehack/seen/`; files older than a week are pruned. `RELATEHACK_DEDUPE=0`
+turns this off.
 
 ## The loop that makes it useful
 
@@ -172,7 +179,9 @@ This joins each feedback report to the showing it was about: the latest earlier 
 hours, preferring the same session and then the same path. It then counts helped, not applicable, wrong and
 unreported per pointer, split by hops and direction. The `0-hop baseline` row is what a hook without the graph walk
 would have shown; `added by graph walk` is what the walk contributed, including noise. Use `--since` or
-`--exclude-session` to leave scripted test runs out. Unreported is not unhelpful: the numbers only mean something
+`--exclude-session` to leave scripted test runs out. The `distinct (session, lesson)` row counts each lesson once per
+session, with its best outcome (wrong, then helped, then not applicable), so logs from before once-per-session
+showing aren't inflated by repeats. Unreported is not unhelpful: the numbers only mean something
 if agents send feedback when a lesson is shown.
 
 ## Known limits (2026-11-12)

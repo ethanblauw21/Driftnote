@@ -4,6 +4,7 @@ It indexes the repo (no embeddings) into .relatehack/graph.rl and merges into .c
   env    RELATEHACK_STORE / _REPO / _ROOT / _HOOK_LOG, with this machine's absolute paths
   hooks  PreToolUse on Read|Edit|MultiEdit|Write|Bash|PowerShell -> `relatehack-hook claude-code` (lesson pointers)
          Stop -> `relatehack-hook reindex` (new code becomes anchorable, drift becomes visible)
+         SessionStart on compact -> `relatehack-hook forget` (lessons shown before compaction can show again)
 Both are added to the repo's .git/info/exclude (git's local, uncommitted ignore list), so they can't be
 committed by accident in a repo whose .gitignore doesn't cover them.
 settings.local.json is Claude Code's per-machine, uncommitted settings file. Existing keys and hooks are
@@ -205,6 +206,7 @@ def setup(root: Path, repo: str | None = None, store: str | None = None, index: 
     hook_exe = str(_exe("relatehack-hook"))
     _ensure_hook(hooks, "PreToolUse", MATCHER, _cmd(hook_exe, "claude-code"))
     _ensure_hook(hooks, "Stop", None, _cmd(hook_exe, "reindex"))
+    _ensure_hook(hooks, "SessionStart", "compact", _cmd(hook_exe, "forget"))
     changed = json.dumps(settings, sort_keys=True) != before
     if changed:
         settings_path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")

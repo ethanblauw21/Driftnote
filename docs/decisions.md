@@ -384,6 +384,24 @@
   block when neither file has it. `CLAUDE.local.md` goes in `.git/info/exclude`.
 - Setup's output now ends by saying a restart, or a `/mcp` reconnect, is needed.
 
+### 2026-11-17 (once per session, from the first dogfood run on another repo)
+- Measured there with `eval-lessons --since 2026-11-17`: 45 hook calls, 7 with pointers, 13 showings (12 code,
+  1 command), all 13 reported: 3 helped, 10 not applicable, 0 wrong. 10 of the 13 showings were two lessons
+  anchored in one file, repeating on every Read and Edit of a single change. One drew all 3 helped; the other
+  was not applicable all 6 times. Each repeat drew its own report, so `shown` and `not_applicable` were counting
+  the same judgement several times.
+- The hook now shows a lesson once per session. Considered (judged): per (session, file) still repeats a lesson
+  reached from a second file, though the agent already has its text; "until feedback is given" can't be checked,
+  because agents don't know their session id and report as `unattributed`, and two sessions can share a store.
+  A not-applicable report needs no special case: "couldn't inform this change" doesn't carry over to the next
+  change or session, and within the session the lesson isn't shown again anyway.
+- Re-showing when a lesson's status changes was left out (judged): within a session the change is almost always
+  the agent's own edit to the anchored code, which it already knows about.
+- Compaction is where the agent loses the text, so a `SessionStart` hook on `compact` clears the session's list.
+  Without re-running `setup-claude`, the list just never resets mid-session.
+- `eval-lessons` adds a `distinct (session, lesson)` row, so older logs can be read without the repeats, and
+  counts the repeats the hook held back.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Field types (`self.x = Cls()` in `__init__`, TS field annotations), and members of external bases, as Externals.
