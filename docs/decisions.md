@@ -402,8 +402,47 @@
 - `eval-lessons` adds a `distinct (session, lesson)` row, so older logs can be read without the repeats, and
   counts the repeats the hook held back.
 
+### 2026-11-17 (reports from two dogfooding sessions)
+- Asked two sessions how lessons had helped: the conductor, and a work web app. Both had their context rebuilt
+  mid-day, so these are partial self-reports, not log counts: 3 showings recalled, 1 helped, 2 not applicable.
+  `eval-lessons` has the full numbers.
+- Helped: L-3581cee0 (Git Bash mangles `git show <rev>:<path>`). The conductor prefixed its retry with
+  `MSYS_NO_PATHCONV=1` and it worked first time.
+- Over-broad command anchors, in both sessions. L-57094abb (the gh credential helper only serves the active
+  account) is anchored on `git fetch` with `host:`, so it fires on every repo's fetch on the machine; the fetch it
+  fired on was another repo's, failing on an SSH reset. A `git show` lesson, probably L-3581cee0, fired in the
+  work app on a `git show` that worked without the fix: the mangling needs the `<rev>:<path>` form.
+- The best lesson came from a production outage in the work app: L-0c95bddd, anchored on
+  `gcloud services api-keys update/create --allowed-referrers`, promoted machine-wide as L-c61d7828. The command
+  and flag are public gcloud CLI and stay as written; the app's project id and key names do not appear anywhere in
+  this repo (`docs/upkeep.md`, "Work repos and redaction").
+- Friction reported: bare `relatehack` wasn't on PATH (now shimmed in `~/.local/bin`); `promote` needs
+  `--store .relatehack/graph.rl` and its error didn't say so; lessons can't be imported from a git worktree,
+  because relatehack anchors to the folder it was set up in (4 lessons still waiting); the arming room's pointer
+  lines arrive on the same hook channel, so lessons are easy to skim past.
+- Judged, from the user's own use: the problem is noise, not misses. Lessons that should have shown and didn't
+  were not the complaint. So the next week goes to precision; the plan is `docs/precision.md`.
+- Making pointers stand out, from a web search on 2026-11-17 (nothing found measures this for hooks; these are
+  judged):
+  - Lead with the lesson. The fixed header (statuses, how to report) runs to about 230 characters before a
+    one-line lesson; show it once per session or put it last. Models attend most to the start and end of a block
+    (Zhang et al. 2024, arXiv 2406.17095).
+  - Wrap each lesson in its own tag (`<relatehack-lesson id="L-…">`), per Anthropic's XML-tag guidance, so it
+    separates from the arming room's lines.
+  - Keep the reason in the lesson text and no "IMPORTANT" or capitals: Anthropic's guide says current models
+    over-trigger on aggressive wording and respond to stated motivation.
+  - An opt-in `block` level for "never do X" command lessons: PreToolUse `permissionDecision: "deny"` or `"ask"`
+    with the lesson as the reason. Hook context arrives wrapped as a lower-authority `<system-reminder>` and
+    can be read and still not acted on; a refused tool call can't be skimmed past.
+  - Measure it: compare `eval-lessons` helped vs not applicable before and after the format change.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
+- Precision, this week (`docs/precision.md`): lesson-first pointer format, command anchors scoped to a repo or
+  remote, argument patterns (`<rev>:<path>`), and callers at 1 hop instead of 2.
+- Small fixes from the same reports: `promote` names `--store` when the store isn't found; import lessons from a
+  git worktree into the main checkout's store; `eval-lessons --save` from a work store must not write into this
+  repo (`docs/upkeep.md`, "Work repos and redaction").
 - Field types (`self.x = Cls()` in `__init__`, TS field annotations), and members of external bases, as Externals.
 - Candidate, pending log evidence: stay silent on comment-only or whitespace-only Edits. PreToolUse sees
   `old_string` and `new_string`, so the hook can tell when no code changes.
