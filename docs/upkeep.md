@@ -87,9 +87,9 @@ check them, so the public demo has to carry the proof on its own. Whether a give
 even redacted, is a question for work, not for this file.
 
 Places this can leak without anyone meaning to:
-- `eval-lessons --save` writes to this repo's `benchmarks/results/`, whichever store it reads, and that folder is
-  not ignored. The saved JSON includes work paths and lesson ids. Until that is fixed, run eval on a work store
-  without `--save`, or delete the files before committing.
+- `eval-lessons --save` writes to this repo's `benchmarks/results/` only when the store and the hook log are both
+  this repo's. For any other store it writes to an `eval/` folder next to the store (fixed 2026-11-18). The saved
+  JSON includes work paths and lesson ids, so copy counts from it by hand, with no names or paths.
 - `export-lessons` from a work store into this repo. `lessons/seed.jsonl` is for lessons about this repo's own
   code only. Re-export it from this repo's store before submitting, and read it before committing.
   `export-lessons` already leaves out `host:` lessons.

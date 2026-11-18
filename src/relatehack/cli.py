@@ -187,7 +187,10 @@ def cmd_eval_lessons(args) -> int:
     res = E.run(calls, reports, window_s=args.window_min * 60)
     print(E.render(res))
     if args.save:
-        print(f"\nsaved {E.save(res, args.save)}")
+        out = E.results_dir(args.store, args.log)
+        if out != E.RESULTS:
+            print(f"\nthe store or log is not this repo's: saving next to the store, not in {E.RESULTS}")
+        print(f"\nsaved {E.save(res, args.save, out)}")
     return 0
 
 
@@ -346,7 +349,8 @@ def main(argv: list[str] | None = None) -> int:
     el.add_argument("--since", help="YYYY-MM-DD or YYYY-MM-DDTHH:MM, local time (e.g. skip scripted test runs)")
     el.add_argument("--exclude-session", action="append", help="hook session id to leave out; repeatable")
     el.add_argument("--window-min", type=float, default=120, help="max minutes from showing to report (default 120)")
-    el.add_argument("--save", help="write benchmarks/results/<name>.json and .md")
+    el.add_argument("--save", help="write <name>.json and .md: to benchmarks/results/ for this repo's own store "
+                    "and log, else to an eval/ folder next to the store (keeps work paths out of this repo)")
     el.set_defaults(fn=cmd_eval_lessons)
     su = sub.add_parser("supersede", help="replace a lesson with a corrected one")
     su.add_argument("id")

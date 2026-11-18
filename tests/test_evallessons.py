@@ -116,3 +116,23 @@ def test_reports_come_from_saw_edges(tmp_path):
         reps = E.load_reports(con.cursor())
     assert len(reps) == 1 and reps[0]["lesson"] == lid and reps[0]["outcome"] == "helped"
     assert abs(reps[0]["at"] - __import__("time").time()) < 60
+
+
+def test_save_writes_into_this_repo_only_for_this_repos_store_and_log(tmp_path):
+    """docs/precision.md, Also queued: a work store's results must not land in this repo's benchmarks/results."""
+    repo = tmp_path / "relateHackProj"
+    (repo / ".relatehack").mkdir(parents=True)
+    mine, log = repo / ".relatehack" / "graph.rl", repo / ".relatehack" / "hook.jsonl"
+    work = tmp_path / "work-app" / ".relatehack" / "graph.rl"
+    assert E.results_dir(mine, log, root=repo) == repo / "benchmarks" / "results"
+    assert E.results_dir(work, log, root=repo) == work.parent / "eval"  # a work store
+    assert E.results_dir(mine, tmp_path / "work-app" / "hook.jsonl", root=repo) == mine.parent / "eval"  # work log
+    res = E.run([_call(100, "s", "a.py", [("L-1", 0, "here")])], [_rep("L-1", 150, "helped", session="s")])
+    p = E.save(res, "before", work.parent / "eval")
+    assert p == work.parent / "eval" / "before.json" and (work.parent / "eval" / "before.md").exists()
+    for bad in ("../x", "a/b", "", ".."):
+        try:
+            E.save(res, bad, tmp_path)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
