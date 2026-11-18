@@ -265,6 +265,7 @@ def test_reads_show_only_lessons_on_the_code_read_but_edits_walk(repo):
     assert lid in _run(["claude-code"], read, wider).stdout
     log = [json.loads(x) for x in (tmp / "hook.jsonl").read_text().splitlines()]
     assert [r["max_hops"] for r in log] == [0, 2, 1]
+    assert [r["caller_hops"] for r in log] == [1, 1, 1]
 
 
 def test_log_records_busy_error_and_missing_needle(tmp_path, monkeypatch):

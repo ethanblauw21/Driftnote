@@ -42,6 +42,21 @@ MAX_TEXT = 240
 MACHINE_REPO_ID = "_machine"  # = env.MACHINE_REPO; the repo id of lessons in the machine store
 CONF_FLOOR = 0.9
 MAX_HOPS = 2
+# Callers stop sooner than callees. A 2-hop caller's lesson is about that caller's contract, not the code being
+# changed: "the hook must never block" showed twice as a 2-hop caller of `ingest` and applied neither time
+# (judged, n=2; docs/precision.md section 2). Drift walks callees only, so it is unaffected.
+# RELATEHACK_CALLER_HOPS overrides it, for eval.
+CALLER_HOPS = 1
+
+
+def default_caller_hops() -> int:
+    """The caller walk's depth: RELATEHACK_CALLER_HOPS, else CALLER_HOPS, clamped to 0..MAX_HOPS."""
+    import os
+    try:
+        v = int(os.environ.get("RELATEHACK_CALLER_HOPS", CALLER_HOPS))
+    except ValueError:
+        v = CALLER_HOPS
+    return max(0, min(v, MAX_HOPS))
 DEDUPE_JACCARD = 0.8
 
 
@@ -478,6 +493,8 @@ ENCLOSING_SCORE = 0.5
 # is a hub too, so READS counts toward degree.
 # One-way walks only: callers of callers and callees of callees. Undirected walks mostly reach siblings that
 # share a callee (measured on click: 483 vs 101 symbols); see docs/decisions.md.
+# Callers are walked to 2 hops like callees and then cut to $caller_hops, so the path bound stays a literal: no
+# input is ever formatted into the query.
 # An edited method also reaches the method it overrides: same name, owned by a direct base of its class (1 hop).
 NEIGHBOURS_Q = """
 UNWIND $seeds AS sid
@@ -498,7 +515,7 @@ CALL {
   UNION
   WITH s MATCH (s)<-[:READS]-(t:Symbol) RETURN t, 1 AS hops, 'read by' AS dir
 }
-WITH t, hops, dir WHERE hops <= $max_hops
+WITH t, hops, dir WHERE hops <= $max_hops AND (dir <> 'caller' OR hops <= $caller_hops)
 MATCH (t)<-[:ON]-(a:Anchor)<-[:ANCHORED]-(l:Lesson {state: 'active'})
 OPTIONAL MATCH (t)-[:CALLS|READS]-(nb:Symbol) WHERE nb <> t
 WITH l, t, hops, dir, count(DISTINCT nb) AS degree
@@ -546,10 +563,12 @@ def _score(hops: int, degree: int) -> float:
 
 
 def for_location(cur, repo: str, path: str, ranges: list[list[int]] | None, n: int = 5,
-                 live: Live | None = None, max_hops: int = MAX_HOPS) -> list[Pointer]:
+                 live: Live | None = None, max_hops: int = MAX_HOPS,
+                 caller_hops: int | None = None) -> list[Pointer]:
     """Lessons relevant to reading or editing `path` at `ranges` (1-based inclusive line pairs).
     With no ranges (a whole-file read) only lessons anchored in the file itself are returned: whole-file
-    seeding reaches most of a repo (measured: 63% of click from core.py)."""
+    seeding reaches most of a repo (measured: 63% of click from core.py).
+    Callers are walked `caller_hops` deep (default: `default_caller_hops()`), never further than `max_hops`."""
     view = live.file(path) if live else None
     if view is not None and view.broken:
         view = None  # its live symbol list is incomplete: seed from the index's line numbers instead
@@ -572,7 +591,9 @@ def for_location(cur, repo: str, path: str, ranges: list[list[int]] | None, n: i
         for r in _rows(cur, ENCLOSING_Q, {"ids": enclosing}):
             best[r["id"]] = {"id": r["id"], "via": r["via"], "hops": 1, "dir": "inside", "score": ENCLOSING_SCORE}
     if seeds:
-        for r in _rows(cur, NEIGHBOURS_Q, {"seeds": seeds, "floor": CONF_FLOOR, "max_hops": hop_cap}):
+        callers = default_caller_hops() if caller_hops is None else caller_hops
+        for r in _rows(cur, NEIGHBOURS_Q, {"seeds": seeds, "floor": CONF_FLOOR, "max_hops": hop_cap,
+                                           "caller_hops": callers}):
             sc = _score(r["hops"], r["degree"])
             if r["id"] not in best or sc > best[r["id"]]["score"]:
                 best[r["id"]] = {**r, "score": sc}

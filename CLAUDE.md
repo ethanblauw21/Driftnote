@@ -124,8 +124,8 @@ Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent ho
     three tiers: (mtime, size), then file hash, then a parse. It never writes.
   - Drift: a callee within 2 proven hops has `body_changed_at` > the lesson's `created_at`. Ingest sets
     `body_changed_at` in `ON MATCH SET`, before `n += r` overwrites the hash.
-  - `for_location` seeds from line ranges only: innermost symbols get one-way CALLS walks (callers of callers,
-    callees of callees), and enclosing symbols contribute only their own lessons. `READS` adds 1-hop `reads`
+  - `for_location` seeds from line ranges only: innermost symbols get one-way CALLS walks (callers to 1 hop,
+    `RELATEHACK_CALLER_HOPS` overrides; callees to 2), and enclosing symbols contribute only their own lessons. `READS` adds 1-hop `reads`
     (the constants a function reads) and `read by` (the functions reading a constant), and counts toward degree.
   - Renames are re-anchored by `shape_hash` (the body with its own name masked) and moves by `body_hash`, as
     proposals only.
