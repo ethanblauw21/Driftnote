@@ -153,7 +153,7 @@ def test_hook_reads_project_and_machine_stores(tmp_path, monkeypatch):
     log = tmp_path / "hook.jsonl"
     cfg = hook.Config(store=proj, repo="fx", root=root, log=str(log))
     lines = hook.pointers_for({"tool": "Bash", "command": "cd x && pytest -q", "shell": "bash"}, cfg)
-    assert "bash command" in lines[0] and pl in lines[1] and ml in lines[2] and len(lines) == 3
+    assert pl in lines[0] and ml in lines[1] and lines[2] == hook.LEGEND and len(lines) == 3  # project first
     rec = json.loads(log.read_text().splitlines()[-1])
     assert rec["commands"] == ["cd", "pytest"] and rec["outcome"] == "ok" and len(rec["shown"]) == 2
     assert hook.pointers_for({"tool": "Bash", "command": "ls -la", "shell": "bash"}, cfg) == []
@@ -166,7 +166,7 @@ def test_hook_reads_project_and_machine_stores(tmp_path, monkeypatch):
     out = subprocess.run(HOOK + ["claude-code"], input=json.dumps(payload), capture_output=True, text=True,
                          env=e, timeout=60, stdin=None)
     ctx = json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
-    assert "powershell command" in ctx and ml in ctx and pl not in ctx
+    assert ctx.startswith(f'<relatehack-lesson id="{ml}">') and pl not in ctx
 
 
 def test_agents_write_to_the_project_and_only_the_user_promotes(tmp_path, monkeypatch):

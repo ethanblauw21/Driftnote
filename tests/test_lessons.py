@@ -248,6 +248,31 @@ def test_two_hop_callee_is_reached_from_start(world):
     assert (got[on_fail].dir, got[on_fail].hops) == ("callee", 2)
 
 
+def test_callers_stop_at_one_hop_but_callees_go_to_two(world, monkeypatch):
+    """docs/precision.md section 2: a 2-hop caller's lesson is about the caller's contract, not the edit."""
+    on_start = world.remember("start must call step before helper", [START])["id"]
+    on_step = world.remember("step must not swallow fail", [STEP])["id"]
+    got = {p.id: p for p in world.pointers("pkg/util.py", _lines(world, FAIL))}
+    assert set(got) == {on_step}  # start is 2 hops up (start -> step -> fail): cut
+    assert (got[on_step].dir, got[on_step].hops) == ("caller", 1)
+    with env.store(world.store) as con:  # the override puts the 2-hop walk back
+        cur = con.cursor()
+        wide = {p.id: p for p in L.for_location(cur, "fx", "pkg/util.py", _lines(world, FAIL), caller_hops=2)}
+    assert (wide[on_start].dir, wide[on_start].hops) == ("caller", 2)
+    monkeypatch.setenv("RELATEHACK_CALLER_HOPS", "2")
+    assert on_start in {p.id for p in world.pointers("pkg/util.py", _lines(world, FAIL))}
+    monkeypatch.setenv("RELATEHACK_CALLER_HOPS", "0")
+    assert world.pointers("pkg/util.py", _lines(world, FAIL)) == []
+
+
+def test_caller_hops_env_is_clamped_and_ignores_garbage(monkeypatch):
+    for raw, want in (("9", L.MAX_HOPS), ("-3", 0), ("x", L.CALLER_HOPS), ("2", 2)):
+        monkeypatch.setenv("RELATEHACK_CALLER_HOPS", raw)
+        assert L.default_caller_hops() == want
+    monkeypatch.delenv("RELATEHACK_CALLER_HOPS")
+    assert L.default_caller_hops() == L.CALLER_HOPS == 1
+
+
 def test_overriding_method_surfaces_the_base_method_lesson_at_one_hop(world):
     world.edit("pkg/core.py", "    def step(self):", "    def fail(self):\n        return None\n\n    def step(self):")
     world.index()
@@ -278,6 +303,8 @@ def test_pointer_line_format(world):
     lid = world.remember("fail raises ValueError, not RuntimeError", [FAIL], kind="fact", polarity="do")["id"]
     p = {p.id: p for p in world.pointers("pkg/core.py", _lines(world, STEP))}[lid]
     assert p.line() == f"{lid}  fact  [fresh; callee Base.fail, 1 hop]  fail raises ValueError, not RuntimeError"
+    assert p.tag() == (f'<relatehack-lesson id="{lid}">fail raises ValueError, not RuntimeError '
+                       '(fact; fresh; callee Base.fail, 1 hop)</relatehack-lesson>')
 
 
 # ---- writes --------------------------------------------------------------------------------
