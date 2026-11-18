@@ -438,6 +438,9 @@
 
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
+- Start of each session: `docs/next-session.md` (current state and a paste-in prompt).
+- Public evidence plan: `docs/public-eval-plan.md` (eval 3 A/B with a CLAUDE.md arm, eval 1 on real code, eval 2
+  gold, the cross-project demo, CI).
 - Precision, this week (`docs/precision.md`): lesson-first pointer format, command anchors scoped to a repo or
   remote, argument patterns (`<rev>:<path>`), and callers at 1 hop instead of 2.
 - Small fixes from the same reports: `promote` names `--store` when the store isn't found; import lessons from a
