@@ -436,6 +436,18 @@
     can be read and still not acted on; a refused tool call can't be skimmed past.
   - Measure it: compare `eval-lessons` helped vs not applicable before and after the format change.
 
+### 2026-11-18 (callers at 1 hop, docs/precision.md section 2)
+- The caller walk stops at 1 hop by default; callees still go to 2. `RELATEHACK_CALLER_HOPS` (0 to 2) puts the
+  2-hop walk back for experiments, like `RELATEHACK_READ_HOPS`. Drift walks callees only, so it is unchanged.
+- Why: the "hook must never block" lesson showed twice as a 2-hop caller when editing `ingest`, and both times it
+  was about the caller's contract (judged, n=2).
+- The caller path keeps its literal `*1..2` bound and is cut with `hops <= $caller_hops` afterwards, so the hop
+  count never has to be formatted into Cypher. It still walks 2 hops of callers before cutting, which is what it
+  did before this change, so the cost is unchanged (judged; not timed).
+- `hook.jsonl` records `caller_hops` on file events, so eval 2 can tell before from after.
+- Not done: the 2-hop caller row from `eval-lessons` before the change. This was written in a cloud session with
+  no hook log; run it on each project before merging (`docs/next-session.md`, step 2).
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Start of each session: `docs/next-session.md` (current state and a paste-in prompt).
