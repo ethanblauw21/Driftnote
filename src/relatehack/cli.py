@@ -194,7 +194,8 @@ def cmd_eval_lessons(args) -> int:
 def cmd_supersede(args) -> int:
     root, _ = _ctx(args)
     with env.store(args.store, write=True) as con:
-        print(json.dumps(L.supersede(con, args.id, args.text, args.anchor or None, body=args.body or "", root=root)))
+        print(json.dumps(L.supersede(con, args.id, args.text, args.anchor or None, body=args.body or "", root=root,
+                                     where=args.where)))
     return 0
 
 
@@ -354,6 +355,8 @@ def main(argv: list[str] | None = None) -> int:
     su.add_argument("text")
     su.add_argument("--anchor", "-a", action="append")
     su.add_argument("--body")
+    su.add_argument("--where", action="append", help="replace the old lesson's where (same keys as remember; "
+                    "repeatable), or 'anywhere' to drop it; default: keep it")
     lesson_args(su)
     su.set_defaults(fn=cmd_supersede)
     ra = sub.add_parser("reanchor", help="list (or --apply) re-anchor proposals, or move one anchor")

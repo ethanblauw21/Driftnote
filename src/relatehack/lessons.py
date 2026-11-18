@@ -218,16 +218,32 @@ def _lesson_row(cur, lesson_id: str) -> dict:
     return rows[0]
 
 
+ANYWHERE = "anywhere"  # supersede --where anywhere: drop the old lesson's `where`
+
+
 def supersede(con, old_id: str, text: str, anchors: list[str] | None = None, kind: str | None = None,
-              body: str = "", session: str | None = None, root=None) -> dict:
-    """Replace a lesson with a corrected one. By default the new lesson anchors to the old one's live targets."""
+              body: str = "", session: str | None = None, root=None, where: list[str] | str | None = None) -> dict:
+    """Replace a lesson with a corrected one. By default the new lesson anchors to the old one's live targets
+    and keeps its `where`. `where` replaces it (['remote:github.com/x/*'], 'os:windows,shell:bash'), and
+    `anywhere` drops it. A bad `where` is refused before the old lesson is retired."""
     cur = con.cursor()
     old = _lesson_row(cur, old_id)
     if old["state"] != "active":
         raise LessonError(f"{old_id} is {old['state']}, not active")
     old_cmd = _rows(cur, "MATCH (:Lesson {id: $id})-[:ANCHORED]->(a:Anchor {kind: 'command'}) "
                          "RETURN a.target_id AS ref, a.where AS where", {"id": old_id})
-    where = old_cmd[0]["where"] if old_cmd else None
+    keep = where is None
+    if not keep:
+        items = [where] if isinstance(where, str) else list(where)
+        if [str(i).strip().lower() for i in items] == [ANYWHERE]:  # only on its own: not mixed with keys
+            where = None
+        else:
+            try:
+                where = commands.parse_where(items)
+            except ValueError as e:
+                raise LessonError(str(e)) from e
+    else:
+        where = old_cmd[0]["where"] if old_cmd else None
     if anchors is None:
         anchors = [r["tid"] for r in _rows(cur, "MATCH (:Lesson {id: $id})-[:ANCHORED]->(:Anchor)-[:ON]->(t:Code) "
                                                 "RETURN t.id AS tid", {"id": old_id})]
@@ -235,6 +251,8 @@ def supersede(con, old_id: str, text: str, anchors: list[str] | None = None, kin
                    for t in anchors] + [r["ref"] for r in old_cmd]
         if not anchors:
             raise LessonError(f"{old_id} has no live anchors; pass anchors for the replacement")
+    if not keep and where and not any(a.lower().startswith("cmd:") for a in anchors):
+        raise LessonError("`where` narrows command anchors (cmd:...); the replacement has none")
     # Retire first, so dedupe can't fold the replacement back into the lesson it replaces.
     _rows(cur, "MATCH (l:Lesson {id: $id}) SET l.state = 'superseded', l.updated_at = $now",
           {"id": old_id, "now": now_ms()})

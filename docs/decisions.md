@@ -478,6 +478,17 @@
 - Not done: the 2-hop caller row from `eval-lessons` before the change. This was written in a cloud session with
   no hook log; run it on each project before merging (`docs/next-session.md`, step 2).
 
+### 2026-11-18 (supersede --where)
+- `relatehack supersede --where` and the MCP `supersede` tool's `where` replace the old lesson's `where`. Without
+  it the old `where` is kept, as before. `anywhere`, on its own, drops it. The keys are the same as `remember`,
+  so this branch builds on `feat/where-repo-remote` for `remote:`.
+- `supersede` retires the old lesson before writing the replacement (so dedupe can't fold one into the other).
+  A bad `where`, or a `where` on a replacement with no command anchor, is now refused before the retire step.
+  Otherwise a typo would leave the lesson retired with nothing in its place.
+- `parse_where` splits commas inside list items too, so `--where os:windows,shell:bash` is the same as two
+  `--where` flags. Before, that form was refused (`os must be one of ...`) by `remember --where` as well.
+- The MCP `supersede` schema gained `where`; the Inspector snapshot of the tools list was refreshed.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Start of each session: `docs/next-session.md` (current state and a paste-in prompt).

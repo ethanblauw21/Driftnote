@@ -142,11 +142,13 @@ def build(ctx: Ctx) -> FastMCP:
                               write=True)
 
     @mcp.tool(annotations=WRITE, description=(
-        "Replace a lesson with a corrected one. anchors default to the old lesson's current targets."))
+        "Replace a lesson with a corrected one. anchors default to the old lesson's current targets. where "
+        "(command lessons only) defaults to the old lesson's; pass entries as for remember to re-scope it, or "
+        "[\"anywhere\"] to drop it."))
     def supersede(id: str, text: str, anchors: list[str] | None = None, kind: str | None = None, body: str = "",
-                  session: str | None = None) -> dict:
+                  session: str | None = None, where: list[str] | None = None) -> dict:
         return ctx.run_lesson(id, lambda con, repo: L.supersede(con, id, text, anchors, kind, body, session,
-                                                                root=ctx.root), write=True)
+                                                                root=ctx.root, where=where), write=True)
 
     @mcp.tool(annotations=READ, description=(
         "Orphaned lessons whose code was moved or renamed, with the symbol each should move to."))
