@@ -14,7 +14,7 @@ helped, 10 not applicable, 0 wrong. Ten of those thirteen were repeats, which th
 handles. Nothing has come back wrong, so the lessons themselves are not the problem. When they show, and how they
 look when they do, is.
 
-## 1. Lead with the lesson
+## 1. Lead with the lesson (done 2026-11-18, `feat/lesson-first-format`)
 
 Today a code pointer looks like this:
 
@@ -50,7 +50,7 @@ that way.
 Open question: whether `relatehack-lesson` tags get read as more authoritative than plain lines, or just more
 separable. We do not have a way to measure the first one, only whether helped goes up.
 
-## 2. Callers at 1 hop
+## 2. Callers at 1 hop (done 2026-11-18, `fix/caller-hops`)
 
 The "hook must never block" lesson has shown as a 2-hop caller twice when editing `ingest`, and both times it was
 about the caller's contract, not the code being changed (judged, n=2). The one-way walk still takes callers out to
@@ -70,7 +70,7 @@ Note on Cypher: Relate may not accept a parameter for the upper bound of a varia
 not, build the two query strings with the hop count as an int at import time rather than formatting user input
 into the query.
 
-## 3. Command lessons scoped to a repo or remote
+## 3. Command lessons scoped to a repo or remote (done 2026-11-18, `feat/where-repo-remote`)
 
 L-57094abb (the gh credential helper only serves the active account) is anchored on `git fetch`, scoped only by
 `host:`. It is true for repos owned by the account that is not active, and noise for every other fetch on the

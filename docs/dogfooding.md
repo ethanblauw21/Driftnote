@@ -46,10 +46,13 @@ can't be committed by accident in any repo, including work repos.
 Before an Edit, or before a Read of a line range, the agent gets context like this:
 
 ```
-relatehack lessons for src/relatehack/env.py 50 (status: ...):
-  L-f8dd9b5b  pitfall  [fresh; on store]  Relate locks a store per process: never hold a connection ...
-  L-21b9d777  convention  [fresh; caller pointers_for, 1 hop]  The hook must never block or fail ...
+<relatehack-lesson id="L-f8dd9b5b">Relate locks a store per process: never hold a connection ... (pitfall; fresh; on store)</relatehack-lesson>
+<relatehack-lesson id="L-21b9d777">The hook must never block or fail ... (convention; fresh; caller pointers_for, 1 hop)</relatehack-lesson>
+relatehack: each relatehack-lesson above is anchored to the code or command you are about to touch. Status: ...
 ```
+
+One tag per lesson, the text first and the details after it. The last line, the legend, shows once per session,
+after the first lessons; it comes back after compaction.
 
 Reads show only the lessons on the code being read: no call-graph walk, because reading is navigation and the
 edit is the moment that matters. `RELATEHACK_READ_HOPS=1` widens that for experiments. Edits walk up to 2 hops.
@@ -101,8 +104,12 @@ relatehack remember "..." -a "cmd:git push --force" --store .relatehack/graph.rl
   `cmd /c`. A lesson on `cmd:git push --force` shows when `git` runs with `push` and later `--force`. A lesson on
   `cmd:git` shows for any git command. Program names are lower-case, with paths and `.exe/.cmd/.bat` dropped, so
   `C:\Tools\NPX.CMD` is `npx`.
-- **where** narrows a lesson to `os:windows|linux|macos`, `shell:bash|powershell` or `host:this` (this
-  machine's name). It is part of the lesson's identity, so the same text for Windows and for Linux are two lessons.
+- **where** narrows a lesson to `os:windows|linux|macos`, `shell:bash|powershell`, `host:this` (this
+  machine's name), `repo:<repo id>` (the project the hook is set up for, or the checkout's folder name) or
+  `remote:<glob>`. A remote is matched against the `origin` URL of the checkout the command runs in, as
+  `host/owner/name`: `remote:github.com/someone/*` covers every repo that account owns, and
+  `git@github.com:someone/x.git` and `https://github.com/someone/x` are the same remote. It is part of the
+  lesson's identity, so the same text for Windows and for Linux are two lessons.
 - **Project or machine.** Agents write command lessons to the project store. When one holds everywhere on this
   machine, share it with every project:
 
@@ -117,9 +124,12 @@ relatehack remember "..." -a "cmd:git push --force" --store .relatehack/graph.rl
 - **Check what would show:** `relatehack lessons --command "pwsh -File x.ps1" --shell bash --store ...`
   (`--machine` for the machine store alone).
 - `export-lessons` leaves out `host:`-scoped lessons, because a machine name isn't portable and exports get
-  shared.
+  shared. It also leaves out `repo:` and `remote:` lessons unless you pass `--include-remote`, because they name a
+  project, org or account.
 - Command lessons have no code to go stale, so they always show `fresh`. `wrong` retires one, and `supersede`
-  corrects one.
+  corrects one. `supersede` keeps the old lesson's `where` unless you pass `--where` (same keys as `remember`,
+  repeatable or comma-separated) to re-scope it, or `--where anywhere` to drop it:
+  `relatehack supersede L-1234abcd "..." --where remote:github.com/someone/* --store ...`.
 - The hook now runs before every shell command, which costs one Python start-up per command. Measured on Linux,
   as a subprocess with a machine store: 123-165 ms, with or without a match. Windows not measured yet; expect
   more.

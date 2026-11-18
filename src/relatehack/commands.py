@@ -2,8 +2,9 @@
 
 An agent's shell command (the Bash or PowerShell tool) is split into invocations: the program each pipeline
 segment runs and its arguments. A command lesson anchors to a program, optionally narrowed by arguments
-(`cmd:git push --force`) and by where it applies (`os:windows`, `shell:powershell`, `host:<name>`). It shows
-before a command that runs that program, with those arguments in that order, in a matching environment.
+(`cmd:git push --force`) and by where it applies (`os:windows`, `shell:powershell`, `host:<name>`, `repo:<id>`,
+`remote:<glob>`). It shows before a command that runs that program, with those arguments in that order, in a
+matching environment.
 
 The parser is deliberately shallow. It splits on `&& || ; | newline $( ) backtick` outside quotes, skips env
 assignments and wrappers (`sudo`, `env`, `time`, `&`, ...), and normalises the program to its lower-case base
@@ -11,14 +12,21 @@ name without `.exe/.cmd/.bat/.com`. It looks inside `bash -c "..."`, `powershell
 `cmd /c ...`, because on Windows agents often reach PowerShell through Bash. It never runs anything."""
 from __future__ import annotations
 
+import fnmatch
+import re
 import shlex
 import socket
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
 SHELLS = ("bash", "powershell")
 OSES = ("windows", "linux", "macos")
-WHERE_KEYS = ("os", "host", "shell")
+WHERE_KEYS = ("os", "host", "shell", "repo", "remote")
+# Keys whose value names something outside this machine's own setup (a project, an org or account). Exports leave
+# them out unless asked, because a work repo's name or remote would name the employer (docs/upkeep.md, "Work repos
+# and redaction").
+SCOPED_KEYS = ("repo", "remote")
 WRAPPERS = {"sudo", "env", "time", "exec", "command", "nohup", "nice", "&", "call", "builtin", "doas",
             # shell keywords that precede a command: `if git diff --quiet; then make; fi`
             "do", "then", "else", "elif", "if", "while", "until", "!", "{", "("}
@@ -225,10 +233,113 @@ def canonical(name: str, args: list[str]) -> str:
     return "cmd:" + " ".join([name, *args])
 
 
-def here() -> dict[str, str]:
-    """The environment a hook runs in (shell comes from the tool)."""
+def here(root: Path | str | None = None, repo: str | None = None) -> dict[str, str]:
+    """The environment a hook runs in (shell comes from the tool). With `repo`, the project's repo id; with `root`,
+    the normalised `origin` URL of the git checkout it is in, read from the files (no git subprocess)."""
     os_ = "windows" if sys.platform == "win32" else "macos" if sys.platform == "darwin" else "linux"
-    return {"os": os_, "host": socket.gethostname().lower()}
+    out = {"os": os_, "host": socket.gethostname().lower()}
+    if repo:
+        out["repo"] = repo.lower()
+    if root is not None:
+        remote = origin(Path(root))
+        if remote:
+            out["remote"] = remote
+    return out
+
+
+# ---- the origin remote, from .git/config --------------------------------------------------
+# The hook runs before every shell command, and a git subprocess on Windows is not cheap, so the remote is read
+# from the files. A worktree or a submodule has a `.git` file (`gitdir: <path>`) instead of a directory; a
+# worktree's git dir has a `commondir` file pointing at the main git dir, which holds the config.
+
+def toplevel(start: Path) -> Path | None:
+    """The checkout containing `start`: the nearest folder (walking up) with a `.git` directory or file."""
+    try:
+        start = start.resolve()
+    except OSError:
+        return None
+    for d in (start, *start.parents):
+        if (d / ".git").exists():
+            return d
+    return None
+
+
+def git_dir(start: Path) -> Path | None:
+    """The git dir of the checkout containing `start` (walking up), or None."""
+    try:
+        start = start.resolve()
+    except OSError:
+        return None
+    for d in (start, *start.parents):
+        dot = d / ".git"
+        try:
+            if dot.is_dir():
+                return dot
+            if dot.is_file():
+                text = dot.read_text(encoding="utf-8", errors="replace").strip()
+                if text.lower().startswith("gitdir:"):
+                    g = Path(text[7:].strip())
+                    return (g if g.is_absolute() else d / g).resolve()
+                return None
+        except OSError:
+            return None
+    return None
+
+
+def _config_path(gd: Path) -> Path:
+    common = gd / "commondir"
+    try:
+        if common.is_file():
+            c = Path(common.read_text(encoding="utf-8", errors="replace").strip())
+            return (c if c.is_absolute() else gd / c).resolve() / "config"
+    except OSError:
+        pass
+    return gd / "config"
+
+
+_SECTION = re.compile(r'^\s*\[\s*remote\s+"origin"\s*\]', re.I)
+
+
+def origin(start: Path) -> str | None:
+    """The `origin` remote's URL for the checkout containing `start`, normalised (`normalise_remote`)."""
+    gd = git_dir(start)
+    if gd is None:
+        return None
+    try:
+        lines = _config_path(gd).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    inside = False
+    for ln in lines:
+        t = ln.strip()
+        if t.startswith("["):
+            inside = bool(_SECTION.match(t))
+            continue
+        if inside:
+            k, sep, v = t.partition("=")
+            if sep and k.strip().lower() == "url":
+                return normalise_remote(v.strip().strip('"')) or None
+    return None
+
+
+def normalise_remote(url: str) -> str:
+    """'git@github.com:Owner/Name.git', 'https://user@github.com/owner/name/', 'ssh://git@github.com:22/owner/name'
+    -> 'github.com/owner/name'. Lower-case, no scheme, user, port, `.git` or trailing slash. A local path stays a
+    path (slashes forward). Works on globs too: `*` passes through."""
+    u = url.strip().replace("\\", "/")
+    m = re.match(r"^[a-z][a-z0-9+.-]*://(?:[^@/]*@)?([^/:]+)(?::\d+)?/(.*)$", u, re.I)
+    if m:
+        host, path = m.groups()
+    else:
+        m = re.match(r"^(?:[^@/]+@)?([^/:]+):(?!/)(.*)$", u)  # scp-like: [user@]host:path (not C:/x)
+        if m and len(m.group(1)) > 1:
+            host, path = m.groups()
+        else:
+            return u.rstrip("/").lower()
+    path = path.strip("/")
+    if path.lower().endswith(".git"):
+        path = path[:-4]
+    return f"{host}/{path}".lower().rstrip("/")
 
 
 def parse_where(items: list[str] | str | None) -> str | None:
@@ -237,7 +348,8 @@ def parse_where(items: list[str] | str | None) -> str | None:
     if not items:
         return None
     if isinstance(items, str):
-        items = [x for x in items.replace(";", ",").split(",")]
+        items = [items]
+    items = [x for it in items for x in str(it).replace(";", ",").split(",")]  # --where os:windows,shell:bash
     conds: dict[str, str] = {}
     for raw in items:
         raw = raw.strip().lower()
@@ -245,26 +357,43 @@ def parse_where(items: list[str] | str | None) -> str | None:
             continue
         k, sep, v = raw.partition(":")
         if not sep or k not in WHERE_KEYS or not v:
-            raise ValueError(f"where entries are os:<{'|'.join(OSES)}>, shell:<{'|'.join(SHELLS)}> or "
-                             f"host:<name|this>; got {raw!r}")
+            raise ValueError(f"where entries are os:<{'|'.join(OSES)}>, shell:<{'|'.join(SHELLS)}>, "
+                             f"host:<name|this>, repo:<repo id> or remote:<host/owner/name glob>; got {raw!r}")
         if k == "os" and v not in OSES:
             raise ValueError(f"os must be one of {OSES}")
         if k == "shell" and v not in SHELLS:
             raise ValueError(f"shell must be one of {SHELLS}")
         if k == "host" and v == "this":
             v = here()["host"]
+        if k == "remote":
+            v = normalise_remote(v)
+        if k in ("repo", "remote") and "," in v:
+            raise ValueError(f"{k} cannot contain a comma")
         conds[k] = v
     return ",".join(f"{k}:{conds[k]}" for k in sorted(conds)) or None
 
 
 def where_matches(where: str | None, ctx: dict[str, str]) -> bool:
+    """Every condition holds in `ctx`. `remote` is an fnmatch glob against the normalised origin URL; the rest
+    are exact. A condition on something `ctx` doesn't know (no origin remote, no repo id) does not hold."""
     if not where:
         return True
     for c in where.split(","):
         k, _, v = c.partition(":")
-        if ctx.get(k) != v:
+        got = ctx.get(k)
+        if got is None:
+            return False
+        if k == "remote":
+            if not fnmatch.fnmatchcase(got.lower(), v):
+                return False
+        elif got.lower() != v:
             return False
     return True
+
+
+def scoped(where: str | None) -> bool:
+    """Whether a lesson's `where` names a repo or a remote (see SCOPED_KEYS)."""
+    return bool(where) and any(c.partition(":")[0] in SCOPED_KEYS for c in where.split(","))
 
 
 def args_match(want: list[str], got: list[str]) -> bool:

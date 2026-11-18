@@ -443,6 +443,58 @@
   for work projects without copying them anywhere public.
 - The log is checked as well as the store, because the log carries the paths.
 - `--save` takes a plain name; a path (`../x`, `a/b`) is refused.
+### 2026-11-18 (command lessons scoped to a repo or remote, docs/precision.md section 3)
+- Two new `where` keys. `repo:<id>` is the project's repo id (`RELATEHACK_REPO`, else the checkout's folder
+  name). `remote:<glob>` is an fnmatch glob against the `origin` URL normalised to `host/owner/name`: lower-case,
+  with no scheme, user, port, `.git` or trailing slash, so the scp form and the https form are the same remote.
+  The value is normalised the same way when the lesson is written, so `remote:git@github.com:someone/*` works.
+- The hook reads `origin` from the config files, with no git subprocess. It walks up from the command's cwd to
+  the nearest `.git`, follows a `.git` file's `gitdir:` (worktrees, submodules), and follows a worktree's
+  `commondir` to the config. The command hook also stopped running `git rev-parse` to find the project root;
+  it uses the same walk.
+- No origin (not a checkout, or only other remotes) means a `remote:` lesson doesn't show. Unscoped lessons
+  match as before.
+- Limit (judged): the hook sees the session's cwd, not a `cd` inside the command, so `cd ../other && git fetch`
+  is matched against the session's checkout.
+- `export-lessons` leaves out `repo:` and `remote:` lessons unless `--include-remote` is passed. That covers
+  `repo:` too, not just `remote:`, because a work repo's id names the employer just as its remote does.
+- The MCP `remember` description lists the new keys; the Inspector snapshot of the tools list was refreshed.
+### 2026-11-18 (lesson-first pointer format, docs/precision.md section 1)
+- The hook shows each lesson as `<relatehack-lesson id="L-...">text (kind; status; where)</relatehack-lesson>`,
+  text first. Command lessons are the same without the status, since they are always fresh.
+- The legend (statuses, where to read more, how to report) comes after the lessons, once per session. The
+  session's seen file records it as `legend` next to the lesson ids, and `forget` (compaction) clears it with
+  them. With no session id, or `RELATEHACK_DEDUPE=0`, it shows every time. `hook.jsonl` gets `legend: true`
+  when it showed; nothing else in the log changes, so eval 2 reads old and new logs the same way.
+- Dropped from the old header: the file and line span (the agent knows what it is editing; the tag's details
+  say where the lesson sits) and the shell name on command showings.
+- `Pointer.line()` keeps the old format for `relatehack lessons` and the MCP tools' `line` field, so the MCP
+  output and the Inspector snapshots are unchanged. The hook uses the new `Pointer.tag()`.
+- Lesson text containing `</relatehack-lesson` is broken up so it cannot close the tag early.
+- Not measured yet. Compare `eval-lessons` helped against not applicable per project before and after a week of
+  use; that comparison is before/after with a small n, not an A/B.
+### 2026-11-18 (callers at 1 hop, docs/precision.md section 2)
+- The caller walk stops at 1 hop by default; callees still go to 2. `RELATEHACK_CALLER_HOPS` (0 to 2) puts the
+  2-hop walk back for experiments, like `RELATEHACK_READ_HOPS`. Drift walks callees only, so it is unchanged.
+- Why: the "hook must never block" lesson showed twice as a 2-hop caller when editing `ingest`, and both times it
+  was about the caller's contract (judged, n=2).
+- The caller path keeps its literal `*1..2` bound and is cut with `hops <= $caller_hops` afterwards, so the hop
+  count never has to be formatted into Cypher. It still walks 2 hops of callers before cutting, which is what it
+  did before this change, so the cost is unchanged (judged; not timed).
+- `hook.jsonl` records `caller_hops` on file events, so eval 2 can tell before from after.
+- Not done: the 2-hop caller row from `eval-lessons` before the change. This was written in a cloud session with
+  no hook log; run it on each project before merging (`docs/next-session.md`, step 2).
+
+### 2026-11-18 (supersede --where)
+- `relatehack supersede --where` and the MCP `supersede` tool's `where` replace the old lesson's `where`. Without
+  it the old `where` is kept, as before. `anywhere`, on its own, drops it. The keys are the same as `remember`,
+  so this branch builds on `feat/where-repo-remote` for `remote:`.
+- `supersede` retires the old lesson before writing the replacement (so dedupe can't fold one into the other).
+  A bad `where`, or a `where` on a replacement with no command anchor, is now refused before the retire step.
+  Otherwise a typo would leave the lesson retired with nothing in its place.
+- `parse_where` splits commas inside list items too, so `--where os:windows,shell:bash` is the same as two
+  `--where` flags. Before, that form was refused (`os must be one of ...`) by `remember --where` as well.
+- The MCP `supersede` schema gained `where`; the Inspector snapshot of the tools list was refreshed.
 
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.

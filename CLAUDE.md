@@ -124,8 +124,8 @@ Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent ho
     three tiers: (mtime, size), then file hash, then a parse. It never writes.
   - Drift: a callee within 2 proven hops has `body_changed_at` > the lesson's `created_at`. Ingest sets
     `body_changed_at` in `ON MATCH SET`, before `n += r` overwrites the hash.
-  - `for_location` seeds from line ranges only: innermost symbols get one-way CALLS walks (callers of callers,
-    callees of callees), and enclosing symbols contribute only their own lessons. `READS` adds 1-hop `reads`
+  - `for_location` seeds from line ranges only: innermost symbols get one-way CALLS walks (callers to 1 hop,
+    `RELATEHACK_CALLER_HOPS` overrides; callees to 2), and enclosing symbols contribute only their own lessons. `READS` adds 1-hop `reads`
     (the constants a function reads) and `read by` (the functions reading a constant), and counts toward degree.
   - Renames are re-anchored by `shape_hash` (the body with its own name masked) and moves by `body_hash`, as
     proposals only.
@@ -134,11 +134,13 @@ Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent ho
   splits a Bash or PowerShell command line into invocations (program, args, shell). It skips env assignments,
   wrappers and shell keywords, normalises `C:\\x\\npx.CMD` to `npx`, and looks inside `bash -c`,
   `powershell -Command/-File` and `cmd /c`. A lesson matches when an invocation runs its program with its args as
-  an in-order subsequence, in an environment its `where` allows (os, host, shell). The **machine store**
+  an in-order subsequence, in an environment its `where` allows (os, host, shell, repo, `remote` glob on the
+  `origin` URL read from `.git/config`, no git subprocess). The **machine store**
   (`RELATEHACK_USER_STORE`, default `~/.relatehack/user.rl`, repo id `_machine`) holds command lessons for every
   project on the machine. Only the user writes it, with `relatehack promote`. Tests set it to `off`.
 - **Hook** (`hook.py`). The agent-neutral core plus a Claude Code adapter (`relatehack-hook claude-code`). Fails
-  open: any error or a busy store means no output and exit 0. It never loads the embedder. Each lesson shows once
+  open: any error or a busy store means no output and exit 0. It never loads the embedder. Lessons show as one
+  `<relatehack-lesson id>` tag each, text first, with the legend after them once per session. Each lesson shows once
   per session (`<store dir>/seen/<session>.json`); repeats are logged as `repeats`, and `relatehack-hook forget`
   (SessionStart on compact) clears the list.
 - **MCP** (`mcp_server.py`). Fixed-Cypher, read-only template tools return rows plus `path:start-end` citations.

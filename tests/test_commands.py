@@ -55,6 +55,7 @@ def test_refs_where_and_args():
     assert C.parse_where(["shell:PowerShell", "os:windows"]) == "os:windows,shell:powershell"
     assert C.parse_where("host:this").startswith("host:")
     assert C.parse_where(None) is None and C.parse_where([]) is None
+    assert C.parse_where(["os:windows,shell:bash"]) == C.parse_where(["shell:bash", "os:windows"])
     for bad in (["os:beos"], ["shell:fish"], ["colour:red"], ["os"]):
         with pytest.raises(ValueError):
             C.parse_where(bad)
@@ -152,7 +153,7 @@ def test_hook_reads_project_and_machine_stores(tmp_path, monkeypatch):
     log = tmp_path / "hook.jsonl"
     cfg = hook.Config(store=proj, repo="fx", root=root, log=str(log))
     lines = hook.pointers_for({"tool": "Bash", "command": "cd x && pytest -q", "shell": "bash"}, cfg)
-    assert "bash command" in lines[0] and pl in lines[1] and ml in lines[2] and len(lines) == 3
+    assert pl in lines[0] and ml in lines[1] and lines[2] == hook.LEGEND and len(lines) == 3  # project first
     rec = json.loads(log.read_text().splitlines()[-1])
     assert rec["commands"] == ["cd", "pytest"] and rec["outcome"] == "ok" and len(rec["shown"]) == 2
     assert hook.pointers_for({"tool": "Bash", "command": "ls -la", "shell": "bash"}, cfg) == []
@@ -165,7 +166,7 @@ def test_hook_reads_project_and_machine_stores(tmp_path, monkeypatch):
     out = subprocess.run(HOOK + ["claude-code"], input=json.dumps(payload), capture_output=True, text=True,
                          env=e, timeout=60, stdin=None)
     ctx = json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
-    assert "powershell command" in ctx and ml in ctx and pl not in ctx
+    assert ctx.startswith(f'<relatehack-lesson id="{ml}">') and pl not in ctx
 
 
 def test_agents_write_to_the_project_and_only_the_user_promotes(tmp_path, monkeypatch):
@@ -222,3 +223,143 @@ def test_powershell_aliases_count_as_their_cmdlets(store):
     assert [p.id for p in _for(store, "m", "gps | ? CPU", WIN, shell="powershell")] == [wo]
     assert [p.id for p in _for(store, "m", "curl https://x", WIN, shell="powershell")] == [curl]
     assert _for(store, "m", "curl https://x", WIN) == []  # in bash, curl is curl
+
+
+# ---- repo: and remote: scoping (docs/precision.md section 3) -------------------------------
+
+@pytest.mark.parametrize("url,want", [
+    ("git@github.com:Owner/Name.git", "github.com/owner/name"),
+    ("https://github.com/owner/name", "github.com/owner/name"),
+    ("https://user@github.com/owner/name.git/", "github.com/owner/name"),
+    ("ssh://git@github.com:22/owner/name.git", "github.com/owner/name"),
+    ("git@github.com:owner/*", "github.com/owner/*"),
+    ("/srv/git/x.git", "/srv/git/x.git"),
+])
+def test_remotes_normalise_to_host_owner_name(url, want):
+    assert C.normalise_remote(url) == want
+
+
+def _git(root: Path, url: str | None) -> Path:
+    (root / ".git").mkdir(parents=True)
+    cfg = '[core]\n\tbare = false\n[remote "upstream"]\n\turl = https://github.com/someone-else/x\n'
+    if url:
+        cfg += f'[remote "origin"]\n\turl = {url}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
+    (root / ".git" / "config").write_text(cfg + '[branch "main"]\n\tremote = origin\n')
+    return root
+
+
+def test_origin_is_read_from_git_config_in_a_checkout_and_a_worktree(tmp_path):
+    main = _git(tmp_path / "main", "git@github.com:Other-Acct/tool.git")
+    (main / "src").mkdir()
+    assert C.origin(main / "src") == "github.com/other-acct/tool"  # from a subfolder: walks up
+    # A worktree: .git is a file pointing at .git/worktrees/<name>, whose commondir points back at the main .git.
+    wt_git = main / ".git" / "worktrees" / "wt"
+    wt_git.mkdir(parents=True)
+    (wt_git / "commondir").write_text("../..\n")
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / ".git").write_text(f"gitdir: {wt_git}\n")
+    assert C.origin(wt) == "github.com/other-acct/tool" and C.toplevel(wt) == wt.resolve()
+    assert C.origin(_git(tmp_path / "no-origin", None)) is None  # only upstream: no origin
+    assert C.origin(tmp_path / "nowhere") is None
+
+
+def test_repo_and_remote_where_keys():
+    assert C.parse_where(["remote:git@github.com:Acct/*", "repo:MyRepo"]) == "remote:github.com/acct/*,repo:myrepo"
+    with pytest.raises(ValueError):
+        C.parse_where(["remote:"])
+    here = {**WIN, "repo": "fx", "remote": "github.com/acct/tool"}
+    assert C.where_matches("remote:github.com/acct/*", here)
+    assert not C.where_matches("remote:github.com/other/*", here)
+    assert C.where_matches("repo:fx,remote:github.com/acct/tool", here)
+    assert not C.where_matches("repo:other", here)
+    assert not C.where_matches("remote:*", WIN)  # no origin known: a remote-scoped lesson doesn't show
+    assert C.scoped("os:windows,remote:x") and C.scoped("repo:x") and not C.scoped("os:windows") \
+        and not C.scoped(None)
+
+
+def test_hook_scopes_command_lessons_to_the_repo_and_remote_it_runs_in(tmp_path, monkeypatch):
+    mach = str(tmp_path / "home" / "user.rl")
+    env.ensure_store(mach)
+    with env.store(mach, write=True) as con:
+        cred = L.remember(con, env.MACHINE_REPO, "gh's credential helper only serves the active account",
+                          ["cmd:git fetch"], where=["remote:github.com/other-acct/*"])["id"]
+        only = L.remember(con, env.MACHINE_REPO, "this project fetches from a mirror", ["cmd:git fetch"],
+                          where=["repo:tool"])["id"]
+    monkeypatch.setenv("RELATEHACK_USER_STORE", mach)
+    theirs = _git(tmp_path / "tool", "git@github.com:other-acct/tool.git")
+    mine = _git(tmp_path / "mine", "https://github.com/me/mine")
+    cfg = hook.Config(store="")
+    ev = {"tool": "Bash", "command": "git fetch origin", "shell": "bash"}
+    shown = " ".join(hook.pointers_for(ev, cfg, cwd=str(theirs)))
+    assert cred in shown and only in shown
+    assert hook.pointers_for(ev, cfg, cwd=str(mine)) == []
+    assert hook.pointers_for(ev, cfg, cwd=str(tmp_path)) == []  # not in a checkout: neither
+
+
+def test_export_leaves_out_repo_and_remote_lessons_unless_asked(store):
+    with env.store(store, write=True) as con:
+        L.remember(con, "m", "anywhere", ["cmd:git fetch"])
+        L.remember(con, "m", "one account", ["cmd:git fetch"], where=["remote:github.com/acct/*"])
+        L.remember(con, "m", "one repo", ["cmd:git push"], where=["repo:m"])
+        cur = con.cursor()
+        assert [r["text"] for r in L.export(cur, "m")] == ["anywhere"]
+        assert {r["text"] for r in L.export(cur, "m", include_remote=True)} == {"anywhere", "one account", "one repo"}
+
+
+# ---- supersede --where (docs/next-session.md) ----------------------------------------------
+
+def _where(store, lid):
+    with env.store(store) as con:
+        return L._rows(con.cursor(), "MATCH (:Lesson {id: $id})-[:ANCHORED]->(a:Anchor) RETURN a.where AS w",
+                       {"id": lid})[0]["w"]
+
+
+def test_supersede_where_rescopes_keeps_or_drops_and_refuses_bad_input_before_retiring(store):
+    with env.store(store, write=True) as con:
+        a = L.remember(con, "m", "gh's credential helper only serves the active account", ["cmd:git fetch"],
+                       where=["host:box"])["id"]
+        b = L.supersede(con, a, "gh's credential helper only serves the active account: switch first",
+                        where=["remote:git@github.com:Other/*"])["id"]
+        kept = L.supersede(con, b, "gh's credential helper serves only the active account; gh auth switch")["id"]
+        for bad in (["remote:"], ["colour:red"], "os:plan9"):
+            with pytest.raises(L.LessonError):
+                L.supersede(con, kept, "never written", where=bad)
+        assert L.lesson(con.cursor(), kept)["state"] == "active"  # a refused where retires nothing
+        with pytest.raises(L.LessonError):  # where on a replacement with only code anchors
+            L.supersede(con, kept, "never written", anchors=["README.md"], where=["os:windows"])
+        assert L.lesson(con.cursor(), kept)["state"] == "active"
+        free = L.supersede(con, kept, "gh serves only the active account", where=["anywhere"])["id"]
+        glob = L.remember(con, "m", "Git Bash mangles git show <rev>:<path>", ["cmd:git show"])["id"]
+        moved = L.supersede(con, glob, "Git Bash mangles git show <rev>:<path>: MSYS_NO_PATHCONV=1",
+                            anchors=["cmd:git show *:*"], where="os:windows,shell:bash")["id"]
+    assert _where(store, b) == "remote:github.com/other/*" and _where(store, kept) == "remote:github.com/other/*"
+    assert _where(store, free) is None
+    assert _where(store, moved) == "os:windows,shell:bash"
+    ctx = {**WIN, "remote": "github.com/other/tool", "repo": "m"}
+    with env.store(store) as con:
+        assert [p.id for p in L.for_command(con.cursor(), "m", C.invocations("git fetch"), ctx)] == [free]
+
+
+def test_supersede_where_from_the_cli_and_the_mcp_tool(tmp_path, monkeypatch):
+    root = tmp_path / "fx"
+    shutil.copytree(FIXTURE, root, ignore=shutil.ignore_patterns("expected.json"))
+    proj = str(tmp_path / "g.rl")
+    with env.store(proj, write=True) as con:
+        ingest(con, extract_repo(root, "fx"))
+        a = L.remember(con, "fx", "fetch needs the other account", ["cmd:git fetch"])["id"]
+    monkeypatch.setenv("RELATEHACK_USER_STORE", "off")
+    out = subprocess.run([sys.executable, "-m", "relatehack.cli", "supersede", a, "fetch needs the other account!",
+                          "--where", "remote:github.com/other/*", "--where", "os:windows", "--store", proj,
+                          "--root", str(root), "--repo", "fx"], capture_output=True, text=True,
+                         env={**os.environ, "RELATEHACK_USER_STORE": "off"}, stdin=subprocess.DEVNULL, timeout=60)
+    assert out.returncode == 0, out.stderr
+    b = json.loads(out.stdout)["id"]
+    assert _where(proj, b) == "os:windows,remote:github.com/other/*"
+    mcp = lessons_mcp.build(lessons_mcp.Ctx(proj, "fx", root))
+    tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
+    assert "where" in tools["supersede"].inputSchema["properties"]
+    res = asyncio.run(mcp.call_tool("supersede", {"id": b, "text": "fetch needs the other account (any OS)",
+                                                  "where": ["remote:github.com/other/*"]}))
+    c = (res[1] if isinstance(res, tuple) else json.loads(res[0].text))["id"]
+    assert _where(proj, c) == "remote:github.com/other/*"

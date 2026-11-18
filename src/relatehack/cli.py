@@ -135,7 +135,7 @@ def cmd_promote(args) -> int:
 def cmd_lessons(args) -> int:
     if args.command is not None:
         from . import commands as C
-        invs, here = C.invocations(args.command, args.shell), C.here()
+        invs, here = C.invocations(args.command, args.shell), C.here(Path(args.root), _ctx(args)[1])
         sources = [] if args.machine else [(args.store, _ctx(args)[1])] if args.store else []
         mpath = env.user_store_path()
         if mpath and Path(mpath).exists():
@@ -197,7 +197,8 @@ def cmd_eval_lessons(args) -> int:
 def cmd_supersede(args) -> int:
     root, _ = _ctx(args)
     with env.store(args.store, write=True) as con:
-        print(json.dumps(L.supersede(con, args.id, args.text, args.anchor or None, body=args.body or "", root=root)))
+        print(json.dumps(L.supersede(con, args.id, args.text, args.anchor or None, body=args.body or "", root=root,
+                                     where=args.where)))
     return 0
 
 
@@ -222,7 +223,7 @@ def cmd_reanchor(args) -> int:
 def cmd_export(args) -> int:
     root, repo = _ctx(args)
     with env.store(args.store) as con:
-        recs = L.export(con.cursor(), repo)
+        recs = L.export(con.cursor(), repo, include_remote=args.include_remote)
     text = "".join(json.dumps(r) + "\n" for r in recs)
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8")
@@ -309,7 +310,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--anchor", "-a", action="append", required=True, help="symbol fqn (path::scope), unique name, "
                    "file path, or a command (cmd:npx, 'cmd:git push --force'); repeat for several")
     r.add_argument("--where", action="append", help="command lessons only: os:windows|linux|macos, "
-                   "shell:bash|powershell or host:this; repeatable")
+                   "shell:bash|powershell, host:this, repo:<repo id> or remote:<glob on host/owner/name, e.g. "
+                   "github.com/someone/*>; repeatable")
     r.add_argument("--machine", action="store_true", help="write to the machine store (command lessons shown in "
                    "every project on this machine) instead of --store")
     r.add_argument("--kind", choices=L.KINDS, default="pitfall")
@@ -357,6 +359,8 @@ def main(argv: list[str] | None = None) -> int:
     su.add_argument("text")
     su.add_argument("--anchor", "-a", action="append")
     su.add_argument("--body")
+    su.add_argument("--where", action="append", help="replace the old lesson's where (same keys as remember; "
+                    "repeatable), or 'anywhere' to drop it; default: keep it")
     lesson_args(su)
     su.set_defaults(fn=cmd_supersede)
     ra = sub.add_parser("reanchor", help="list (or --apply) re-anchor proposals, or move one anchor")
@@ -367,6 +371,8 @@ def main(argv: list[str] | None = None) -> int:
     ra.set_defaults(fn=cmd_reanchor)
     xp = sub.add_parser("export-lessons", help="active lessons as JSONL (anchors as fqns)")
     xp.add_argument("--out")
+    xp.add_argument("--include-remote", action="store_true", help="also export lessons scoped with repo: or "
+                    "remote: (left out by default: they name a project, org or account)")
     lesson_args(xp)
     xp.set_defaults(fn=cmd_export)
     ip = sub.add_parser("import-lessons", help="remember each JSONL record (dedupes against existing lessons)")
