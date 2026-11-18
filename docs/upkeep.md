@@ -92,7 +92,8 @@ Places this can leak without anyone meaning to:
   without `--save`, or delete the files before committing.
 - `export-lessons` from a work store into this repo. `lessons/seed.jsonl` is for lessons about this repo's own
   code only. Re-export it from this repo's store before submitting, and read it before committing.
-  `export-lessons` already leaves out `host:` lessons.
+  `export-lessons` already leaves out `host:` lessons, and `repo:` and `remote:` lessons unless
+  `--include-remote` is passed: a work repo's id or remote names the employer.
 - Notes an agent writes into `docs/` after a session on a work repo. Read them for names before committing.
 
 Before making the repo public, search the whole history, branches included, for internal names. A squash merge

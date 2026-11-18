@@ -222,3 +222,85 @@ def test_powershell_aliases_count_as_their_cmdlets(store):
     assert [p.id for p in _for(store, "m", "gps | ? CPU", WIN, shell="powershell")] == [wo]
     assert [p.id for p in _for(store, "m", "curl https://x", WIN, shell="powershell")] == [curl]
     assert _for(store, "m", "curl https://x", WIN) == []  # in bash, curl is curl
+
+
+# ---- repo: and remote: scoping (docs/precision.md section 3) -------------------------------
+
+@pytest.mark.parametrize("url,want", [
+    ("git@github.com:Owner/Name.git", "github.com/owner/name"),
+    ("https://github.com/owner/name", "github.com/owner/name"),
+    ("https://user@github.com/owner/name.git/", "github.com/owner/name"),
+    ("ssh://git@github.com:22/owner/name.git", "github.com/owner/name"),
+    ("git@github.com:owner/*", "github.com/owner/*"),
+    ("/srv/git/x.git", "/srv/git/x.git"),
+])
+def test_remotes_normalise_to_host_owner_name(url, want):
+    assert C.normalise_remote(url) == want
+
+
+def _git(root: Path, url: str | None) -> Path:
+    (root / ".git").mkdir(parents=True)
+    cfg = '[core]\n\tbare = false\n[remote "upstream"]\n\turl = https://github.com/someone-else/x\n'
+    if url:
+        cfg += f'[remote "origin"]\n\turl = {url}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
+    (root / ".git" / "config").write_text(cfg + '[branch "main"]\n\tremote = origin\n')
+    return root
+
+
+def test_origin_is_read_from_git_config_in_a_checkout_and_a_worktree(tmp_path):
+    main = _git(tmp_path / "main", "git@github.com:Other-Acct/tool.git")
+    (main / "src").mkdir()
+    assert C.origin(main / "src") == "github.com/other-acct/tool"  # from a subfolder: walks up
+    # A worktree: .git is a file pointing at .git/worktrees/<name>, whose commondir points back at the main .git.
+    wt_git = main / ".git" / "worktrees" / "wt"
+    wt_git.mkdir(parents=True)
+    (wt_git / "commondir").write_text("../..\n")
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / ".git").write_text(f"gitdir: {wt_git}\n")
+    assert C.origin(wt) == "github.com/other-acct/tool" and C.toplevel(wt) == wt.resolve()
+    assert C.origin(_git(tmp_path / "no-origin", None)) is None  # only upstream: no origin
+    assert C.origin(tmp_path / "nowhere") is None
+
+
+def test_repo_and_remote_where_keys():
+    assert C.parse_where(["remote:git@github.com:Acct/*", "repo:MyRepo"]) == "remote:github.com/acct/*,repo:myrepo"
+    with pytest.raises(ValueError):
+        C.parse_where(["remote:"])
+    here = {**WIN, "repo": "fx", "remote": "github.com/acct/tool"}
+    assert C.where_matches("remote:github.com/acct/*", here)
+    assert not C.where_matches("remote:github.com/other/*", here)
+    assert C.where_matches("repo:fx,remote:github.com/acct/tool", here)
+    assert not C.where_matches("repo:other", here)
+    assert not C.where_matches("remote:*", WIN)  # no origin known: a remote-scoped lesson doesn't show
+    assert C.scoped("os:windows,remote:x") and C.scoped("repo:x") and not C.scoped("os:windows") \
+        and not C.scoped(None)
+
+
+def test_hook_scopes_command_lessons_to_the_repo_and_remote_it_runs_in(tmp_path, monkeypatch):
+    mach = str(tmp_path / "home" / "user.rl")
+    env.ensure_store(mach)
+    with env.store(mach, write=True) as con:
+        cred = L.remember(con, env.MACHINE_REPO, "gh's credential helper only serves the active account",
+                          ["cmd:git fetch"], where=["remote:github.com/other-acct/*"])["id"]
+        only = L.remember(con, env.MACHINE_REPO, "this project fetches from a mirror", ["cmd:git fetch"],
+                          where=["repo:tool"])["id"]
+    monkeypatch.setenv("RELATEHACK_USER_STORE", mach)
+    theirs = _git(tmp_path / "tool", "git@github.com:other-acct/tool.git")
+    mine = _git(tmp_path / "mine", "https://github.com/me/mine")
+    cfg = hook.Config(store="")
+    ev = {"tool": "Bash", "command": "git fetch origin", "shell": "bash"}
+    shown = " ".join(hook.pointers_for(ev, cfg, cwd=str(theirs)))
+    assert cred in shown and only in shown
+    assert hook.pointers_for(ev, cfg, cwd=str(mine)) == []
+    assert hook.pointers_for(ev, cfg, cwd=str(tmp_path)) == []  # not in a checkout: neither
+
+
+def test_export_leaves_out_repo_and_remote_lessons_unless_asked(store):
+    with env.store(store, write=True) as con:
+        L.remember(con, "m", "anywhere", ["cmd:git fetch"])
+        L.remember(con, "m", "one account", ["cmd:git fetch"], where=["remote:github.com/acct/*"])
+        L.remember(con, "m", "one repo", ["cmd:git push"], where=["repo:m"])
+        cur = con.cursor()
+        assert [r["text"] for r in L.export(cur, "m")] == ["anywhere"]
+        assert {r["text"] for r in L.export(cur, "m", include_remote=True)} == {"anywhere", "one account", "one repo"}

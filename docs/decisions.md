@@ -436,6 +436,22 @@
     can be read and still not acted on; a refused tool call can't be skimmed past.
   - Measure it: compare `eval-lessons` helped vs not applicable before and after the format change.
 
+### 2026-11-18 (command lessons scoped to a repo or remote, docs/precision.md section 3)
+- Two new `where` keys. `repo:<id>` is the project's repo id (`RELATEHACK_REPO`, else the checkout's folder
+  name). `remote:<glob>` is an fnmatch glob against the `origin` URL normalised to `host/owner/name`: lower-case,
+  with no scheme, user, port, `.git` or trailing slash, so the scp form and the https form are the same remote.
+  The value is normalised the same way when the lesson is written, so `remote:git@github.com:someone/*` works.
+- The hook reads `origin` from the config files, with no git subprocess. It walks up from the command's cwd to
+  the nearest `.git`, follows a `.git` file's `gitdir:` (worktrees, submodules), and follows a worktree's
+  `commondir` to the config. The command hook also stopped running `git rev-parse` to find the project root;
+  it uses the same walk.
+- No origin (not a checkout, or only other remotes) means a `remote:` lesson doesn't show. Unscoped lessons
+  match as before.
+- Limit (judged): the hook sees the session's cwd, not a `cd` inside the command, so `cd ../other && git fetch`
+  is matched against the session's checkout.
+- `export-lessons` leaves out `repo:` and `remote:` lessons unless `--include-remote` is passed. That covers
+  `repo:` too, not just `remote:`, because a work repo's id names the employer just as its remote does.
+- The MCP `remember` description lists the new keys; the Inspector snapshot of the tools list was refreshed.
 ### 2026-11-18 (lesson-first pointer format, docs/precision.md section 1)
 - The hook shows each lesson as `<relatehack-lesson id="L-...">text (kind; status; where)</relatehack-lesson>`,
   text first. Command lessons are the same without the status, since they are always fresh.

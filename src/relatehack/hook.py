@@ -193,11 +193,14 @@ def command_pointers(event: dict, cfg: Config, cwd: str | None = None, t0: float
     try:
         invs = commands.invocations(event["command"], shell)
         names = sorted({i.name for i in invs})
-        ctx = commands.here()
+        # No git subprocess here: this runs before every shell command (docs/precision.md section 3).
+        here_dir = Path(cwd or os.getcwd())
+        root = Path(cfg.root or commands.toplevel(here_dir) or here_dir).resolve()
+        repo = cfg.repo or root.name
+        ctx = commands.here(here_dir, repo)  # remote: the origin of the checkout the command runs in
         sources = []
         if cfg.store and Path(cfg.store).exists():
-            root = Path(cfg.root or _git_root(Path(cwd or os.getcwd())) or cwd or os.getcwd()).resolve()
-            sources.append((cfg.store, cfg.repo or root.name))
+            sources.append((cfg.store, repo))
         machine = env.user_store_path()
         if machine and Path(machine).exists() and machine != cfg.store:
             sources.append((machine, env.MACHINE_REPO))
