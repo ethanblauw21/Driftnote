@@ -9,6 +9,10 @@ measured results and the next-steps list live in `docs/decisions.md`; read it be
 ## Rules that are easy to break
 
 - **No employer or customer data, names or content** anywhere: fixtures, demo, eval, docs. Public repos only.
+  The tool is used on work repos and that is fine; what comes back from them into this repo is redacted first.
+  Redact internal app, repo and project names, cloud project ids, key names, hostnames, URLs, work paths and
+  symbols, and people. Public commands and flags (`gcloud ...`, `gh ...`, `git ...`) stay as written. Lesson ids
+  and counts are fine. The full list and the places it leaks are in `docs/upkeep.md`, "Work repos and redaction".
 - **Clean-room.** codebase-indexer, segmem, claude-conductor, arming-room are inspiration only; copy no code.
 - **Relate is pinned to 1.0.1.** Open stores only through `relatehack.env.connect` (it sets `RELATE_TELEMETRY=0`
   and `DO_NOT_TRACK=1`). Any Relate CLI call needs both env vars too.

@@ -56,21 +56,55 @@ The Thursday check-in is a good time for this. It should take about fifteen minu
    `stale` for weeks while its code keeps changing is either still true, in which case the next `helped` will
    re-verify it, or no longer worth having.
 
-## Keeping work and the hackathon apart
+## Work repos and redaction
 
-- Work projects keep their store in their own `.relatehack/`, which setup excludes from git. Nothing there
-  should ever be exported into this repo.
-- `lessons/seed.jsonl` in this repo is for lessons about this repo's own code only. Re-export it from this repo's
-  store before submitting. `export-lessons` already leaves out `host:` lessons, but read the file before
-  committing it anyway.
-- Numbers from work projects can go into the write-up as counts and rates, with no names, paths or lesson text.
-  If that is not clear for a given number, leave it out.
+Using relatehack on work repos is expected. That is where most of the real use happens, and most of the fixes
+come from it. What is restricted is what leaves a work store and ends up in this repo, since this repo goes
+public. Work stores live in that project's `.relatehack/`, which setup keeps out of git, and the machine store
+lives in `~/.relatehack/`. Neither is ever committed.
+
+Anything taken from a work session and written into this repo (decisions, issues, commit messages, the
+write-up, seed lessons, eval results) gets redacted first.
+
+Redact:
+- internal app, service, repo and project names (use "a work web app" or similar);
+- cloud project ids, API key names and ids, service accounts, bucket and database names;
+- hostnames, internal URLs and domains, IPs, and machine names (`host:` values);
+- file paths and symbol names from work code;
+- customer, vendor and coworker names;
+- the text of a work lesson where it contains any of the above. Describe what it is about instead.
+
+Keep:
+- public tools, commands and flags as written (`gcloud services api-keys update --allowed-referrers`,
+  `gh auth`, `git show <rev>:<path>`, `npx`). A standard CLI is not employer content. Only the values passed to
+  it are.
+- lesson ids, outcomes and counts. The ids are hashes and say nothing about the code.
+- the shape of what happened ("a lesson from a production outage, anchored on a cloud CLI command, was promoted
+  machine-wide and fired in another project").
+
+Work numbers can go in the write-up as counts and rates, labelled as coming from private repos. Judges cannot
+check them, so the public demo has to carry the proof on its own. Whether a given work story can be told at all,
+even redacted, is a question for work, not for this file.
+
+Places this can leak without anyone meaning to:
+- `eval-lessons --save` writes to this repo's `benchmarks/results/`, whichever store it reads, and that folder is
+  not ignored. The saved JSON includes work paths and lesson ids. Until that is fixed, run eval on a work store
+  without `--save`, or delete the files before committing.
+- `export-lessons` from a work store into this repo. `lessons/seed.jsonl` is for lessons about this repo's own
+  code only. Re-export it from this repo's store before submitting, and read it before committing.
+  `export-lessons` already leaves out `host:` lessons.
+- Notes an agent writes into `docs/` after a session on a work repo. Read them for names before committing.
+
+Before making the repo public, search the whole history, branches included, for internal names. A squash merge
+cleans `main`, but the original commits stay reachable from a pushed branch or an open pull request.
 
 ## Before submitting
 
 - Freeze features on 2026-12-06 or so. The last few days are for the demo, the write-up and a clean setup run on
   a fresh machine, since completeness is judged from setup.
 - Final eval 2 numbers, each labelled measured, with the date range and session count.
+- Search the history and every branch for internal names (see "Work repos and redaction"), and delete stale
+  branches that held unredacted text.
 - Make the repo public.
 
 ## When something looks wrong
