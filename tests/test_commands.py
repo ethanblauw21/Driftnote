@@ -55,6 +55,7 @@ def test_refs_where_and_args():
     assert C.parse_where(["shell:PowerShell", "os:windows"]) == "os:windows,shell:powershell"
     assert C.parse_where("host:this").startswith("host:")
     assert C.parse_where(None) is None and C.parse_where([]) is None
+    assert C.parse_where(["os:windows,shell:bash"]) == C.parse_where(["shell:bash", "os:windows"])
     for bad in (["os:beos"], ["shell:fish"], ["colour:red"], ["os"]):
         with pytest.raises(ValueError):
             C.parse_where(bad)
@@ -304,3 +305,61 @@ def test_export_leaves_out_repo_and_remote_lessons_unless_asked(store):
         cur = con.cursor()
         assert [r["text"] for r in L.export(cur, "m")] == ["anywhere"]
         assert {r["text"] for r in L.export(cur, "m", include_remote=True)} == {"anywhere", "one account", "one repo"}
+
+
+# ---- supersede --where (docs/next-session.md) ----------------------------------------------
+
+def _where(store, lid):
+    with env.store(store) as con:
+        return L._rows(con.cursor(), "MATCH (:Lesson {id: $id})-[:ANCHORED]->(a:Anchor) RETURN a.where AS w",
+                       {"id": lid})[0]["w"]
+
+
+def test_supersede_where_rescopes_keeps_or_drops_and_refuses_bad_input_before_retiring(store):
+    with env.store(store, write=True) as con:
+        a = L.remember(con, "m", "gh's credential helper only serves the active account", ["cmd:git fetch"],
+                       where=["host:box"])["id"]
+        b = L.supersede(con, a, "gh's credential helper only serves the active account: switch first",
+                        where=["remote:git@github.com:Other/*"])["id"]
+        kept = L.supersede(con, b, "gh's credential helper serves only the active account; gh auth switch")["id"]
+        for bad in (["remote:"], ["colour:red"], "os:plan9"):
+            with pytest.raises(L.LessonError):
+                L.supersede(con, kept, "never written", where=bad)
+        assert L.lesson(con.cursor(), kept)["state"] == "active"  # a refused where retires nothing
+        with pytest.raises(L.LessonError):  # where on a replacement with only code anchors
+            L.supersede(con, kept, "never written", anchors=["README.md"], where=["os:windows"])
+        assert L.lesson(con.cursor(), kept)["state"] == "active"
+        free = L.supersede(con, kept, "gh serves only the active account", where=["anywhere"])["id"]
+        glob = L.remember(con, "m", "Git Bash mangles git show <rev>:<path>", ["cmd:git show"])["id"]
+        moved = L.supersede(con, glob, "Git Bash mangles git show <rev>:<path>: MSYS_NO_PATHCONV=1",
+                            anchors=["cmd:git show *:*"], where="os:windows,shell:bash")["id"]
+    assert _where(store, b) == "remote:github.com/other/*" and _where(store, kept) == "remote:github.com/other/*"
+    assert _where(store, free) is None
+    assert _where(store, moved) == "os:windows,shell:bash"
+    ctx = {**WIN, "remote": "github.com/other/tool", "repo": "m"}
+    with env.store(store) as con:
+        assert [p.id for p in L.for_command(con.cursor(), "m", C.invocations("git fetch"), ctx)] == [free]
+
+
+def test_supersede_where_from_the_cli_and_the_mcp_tool(tmp_path, monkeypatch):
+    root = tmp_path / "fx"
+    shutil.copytree(FIXTURE, root, ignore=shutil.ignore_patterns("expected.json"))
+    proj = str(tmp_path / "g.rl")
+    with env.store(proj, write=True) as con:
+        ingest(con, extract_repo(root, "fx"))
+        a = L.remember(con, "fx", "fetch needs the other account", ["cmd:git fetch"])["id"]
+    monkeypatch.setenv("RELATEHACK_USER_STORE", "off")
+    out = subprocess.run([sys.executable, "-m", "relatehack.cli", "supersede", a, "fetch needs the other account!",
+                          "--where", "remote:github.com/other/*", "--where", "os:windows", "--store", proj,
+                          "--root", str(root), "--repo", "fx"], capture_output=True, text=True,
+                         env={**os.environ, "RELATEHACK_USER_STORE": "off"}, stdin=subprocess.DEVNULL, timeout=60)
+    assert out.returncode == 0, out.stderr
+    b = json.loads(out.stdout)["id"]
+    assert _where(proj, b) == "os:windows,remote:github.com/other/*"
+    mcp = lessons_mcp.build(lessons_mcp.Ctx(proj, "fx", root))
+    tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
+    assert "where" in tools["supersede"].inputSchema["properties"]
+    res = asyncio.run(mcp.call_tool("supersede", {"id": b, "text": "fetch needs the other account (any OS)",
+                                                  "where": ["remote:github.com/other/*"]}))
+    c = (res[1] if isinstance(res, tuple) else json.loads(res[0].text))["id"]
+    assert _where(proj, c) == "remote:github.com/other/*"

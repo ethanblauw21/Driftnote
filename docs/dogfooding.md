@@ -124,7 +124,9 @@ relatehack remember "..." -a "cmd:git push --force" --store .relatehack/graph.rl
   shared. It also leaves out `repo:` and `remote:` lessons unless you pass `--include-remote`, because they name a
   project, org or account.
 - Command lessons have no code to go stale, so they always show `fresh`. `wrong` retires one, and `supersede`
-  corrects one.
+  corrects one. `supersede` keeps the old lesson's `where` unless you pass `--where` (same keys as `remember`,
+  repeatable or comma-separated) to re-scope it, or `--where anywhere` to drop it:
+  `relatehack supersede L-1234abcd "..." --where remote:github.com/someone/* --store ...`.
 - The hook now runs before every shell command, which costs one Python start-up per command. Measured on Linux,
   as a subprocess with a machine store: 123-165 ms, with or without a match. Windows not measured yet; expect
   more.

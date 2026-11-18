@@ -348,7 +348,8 @@ def parse_where(items: list[str] | str | None) -> str | None:
     if not items:
         return None
     if isinstance(items, str):
-        items = [x for x in items.replace(";", ",").split(",")]
+        items = [items]
+    items = [x for it in items for x in str(it).replace(";", ",").split(",")]  # --where os:windows,shell:bash
     conds: dict[str, str] = {}
     for raw in items:
         raw = raw.strip().lower()
