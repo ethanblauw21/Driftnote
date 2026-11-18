@@ -67,7 +67,8 @@ def build(ctx: Ctx) -> FastMCP:
         "(<=240 chars). anchors: the symbols it is about, as fqn path::scope (or a unique name), a file path, or "
         "a command the lesson is about running: cmd:npx, cmd:git push --force (program, then arguments that must "
         "all appear in order). where (command lessons only): narrow it to an environment, any of os:windows|"
-        "linux|macos, shell:bash|powershell, host:this. Lessons go to this project; if a command lesson holds "
+        "linux|macos, shell:bash|powershell, host:this, repo:<repo id>, remote:<glob on host/owner/name of the "
+        "origin remote, e.g. github.com/someone/*>. Lessons go to this project; if a command lesson holds "
         "for every project on this machine, tell the user they can share it with `relatehack promote <id>`. "
         "kind: pitfall|convention|fix|fact. polarity: do|dont. body: optional detail. Reinforces an existing "
         "lesson instead of duplicating it."))
@@ -88,7 +89,7 @@ def build(ctx: Ctx) -> FastMCP:
             from . import commands as C
             if shell not in C.SHELLS:
                 raise ToolError(f"shell must be one of {C.SHELLS}")
-            invs, here = C.invocations(command, shell), C.here()
+            invs, here = C.invocations(command, shell), C.here(ctx.root, ctx.repo)
 
             def cq(repo):
                 return lambda con: [{"id": p.id, "kind": p.kind, "via": p.via, "text": p.text, "line": p.line()}

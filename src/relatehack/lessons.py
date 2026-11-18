@@ -601,8 +601,8 @@ COMMAND_Q = ("MATCH (l:Lesson {repo: $repo, state: 'active'})-[:ANCHORED]->(a:An
 
 def for_command(cur, repo: str, invs: list, ctx: dict, n: int = 5) -> list[Pointer]:
     """Lessons anchored to the programs a command line runs. A lesson shows when one invocation runs its
-    program with its arguments (in order) in an environment its `where` allows; `ctx` is {os, host}, and each
-    invocation brings its own shell."""
+    program with its arguments (in order) in an environment its `where` allows; `ctx` is `commands.here()`
+    ({os, host}, plus repo and remote when known), and each invocation brings its own shell."""
     if not invs:
         return []
     out: dict[str, Pointer] = {}
@@ -658,9 +658,11 @@ def list_lessons(cur, repo: str, state: str | None = "active") -> list[dict]:
 
 # ---- portability --------------------------------------------------------------------------
 
-def export(cur, repo: str) -> list[dict]:
+def export(cur, repo: str, include_remote: bool = False) -> list[dict]:
     """Active lessons as plain records whose anchors are fqns or file paths, so they can be re-imported into
-    another store (another machine, a fresh index) and re-resolved there."""
+    another store (another machine, a fresh index) and re-resolved there. Lessons scoped by `repo:` or
+    `remote:` are left out unless `include_remote`: they name a project, org or account, and a work one would
+    name the employer (docs/upkeep.md, "Work repos and redaction")."""
     out = []
     for r in _rows(cur, "MATCH (l:Lesson {repo: $repo, state: 'active'})-[:ANCHORED]->(a:Anchor) "
                         "RETURN l.text AS text, l.body AS body, l.kind AS kind, l.polarity AS polarity, "
@@ -669,6 +671,8 @@ def export(cur, repo: str) -> list[dict]:
         where = next((w for w in r["wheres"] if w), None)
         if where and "host:" in where:
             continue  # a machine's name is not portable, and exports get shared: host-scoped lessons stay put
+        if commands.scoped(where) and not include_remote:
+            continue
         rec = {"text": r["text"], "body": r["body"] or "", "kind": r["kind"], "polarity": r["polarity"],
                "anchors": sorted(r["anchors"])}  # sorted: collect() order isn't stable, and re-exports churned
         if where:

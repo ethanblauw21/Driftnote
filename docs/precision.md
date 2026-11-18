@@ -70,7 +70,7 @@ Note on Cypher: Relate may not accept a parameter for the upper bound of a varia
 not, build the two query strings with the hop count as an int at import time rather than formatting user input
 into the query.
 
-## 3. Command lessons scoped to a repo or remote
+## 3. Command lessons scoped to a repo or remote (done 2026-11-18, `feat/where-repo-remote`)
 
 L-57094abb (the gh credential helper only serves the active account) is anchored on `git fetch`, scoped only by
 `host:`. It is true for repos owned by the account that is not active, and noise for every other fetch on the

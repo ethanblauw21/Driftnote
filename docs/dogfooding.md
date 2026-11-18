@@ -101,8 +101,12 @@ relatehack remember "..." -a "cmd:git push --force" --store .relatehack/graph.rl
   `cmd /c`. A lesson on `cmd:git push --force` shows when `git` runs with `push` and later `--force`. A lesson on
   `cmd:git` shows for any git command. Program names are lower-case, with paths and `.exe/.cmd/.bat` dropped, so
   `C:\Tools\NPX.CMD` is `npx`.
-- **where** narrows a lesson to `os:windows|linux|macos`, `shell:bash|powershell` or `host:this` (this
-  machine's name). It is part of the lesson's identity, so the same text for Windows and for Linux are two lessons.
+- **where** narrows a lesson to `os:windows|linux|macos`, `shell:bash|powershell`, `host:this` (this
+  machine's name), `repo:<repo id>` (the project the hook is set up for, or the checkout's folder name) or
+  `remote:<glob>`. A remote is matched against the `origin` URL of the checkout the command runs in, as
+  `host/owner/name`: `remote:github.com/someone/*` covers every repo that account owns, and
+  `git@github.com:someone/x.git` and `https://github.com/someone/x` are the same remote. It is part of the
+  lesson's identity, so the same text for Windows and for Linux are two lessons.
 - **Project or machine.** Agents write command lessons to the project store. When one holds everywhere on this
   machine, share it with every project:
 
@@ -117,7 +121,8 @@ relatehack remember "..." -a "cmd:git push --force" --store .relatehack/graph.rl
 - **Check what would show:** `relatehack lessons --command "pwsh -File x.ps1" --shell bash --store ...`
   (`--machine` for the machine store alone).
 - `export-lessons` leaves out `host:`-scoped lessons, because a machine name isn't portable and exports get
-  shared.
+  shared. It also leaves out `repo:` and `remote:` lessons unless you pass `--include-remote`, because they name a
+  project, org or account.
 - Command lessons have no code to go stale, so they always show `fresh`. `wrong` retires one, and `supersede`
   corrects one.
 - The hook now runs before every shell command, which costs one Python start-up per command. Measured on Linux,
