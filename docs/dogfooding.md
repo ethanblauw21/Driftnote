@@ -46,10 +46,13 @@ can't be committed by accident in any repo, including work repos.
 Before an Edit, or before a Read of a line range, the agent gets context like this:
 
 ```
-relatehack lessons for src/relatehack/env.py 50 (status: ...):
-  L-f8dd9b5b  pitfall  [fresh; on store]  Relate locks a store per process: never hold a connection ...
-  L-21b9d777  convention  [fresh; caller pointers_for, 1 hop]  The hook must never block or fail ...
+<relatehack-lesson id="L-f8dd9b5b">Relate locks a store per process: never hold a connection ... (pitfall; fresh; on store)</relatehack-lesson>
+<relatehack-lesson id="L-21b9d777">The hook must never block or fail ... (convention; fresh; caller pointers_for, 1 hop)</relatehack-lesson>
+relatehack: each relatehack-lesson above is anchored to the code or command you are about to touch. Status: ...
 ```
+
+One tag per lesson, the text first and the details after it. The last line, the legend, shows once per session,
+after the first lessons; it comes back after compaction.
 
 Reads show only the lessons on the code being read: no call-graph walk, because reading is navigation and the
 edit is the moment that matters. `RELATEHACK_READ_HOPS=1` widens that for experiments. Edits walk up to 2 hops.

@@ -436,6 +436,20 @@
     can be read and still not acted on; a refused tool call can't be skimmed past.
   - Measure it: compare `eval-lessons` helped vs not applicable before and after the format change.
 
+### 2026-11-18 (lesson-first pointer format, docs/precision.md section 1)
+- The hook shows each lesson as `<relatehack-lesson id="L-...">text (kind; status; where)</relatehack-lesson>`,
+  text first. Command lessons are the same without the status, since they are always fresh.
+- The legend (statuses, where to read more, how to report) comes after the lessons, once per session. The
+  session's seen file records it as `legend` next to the lesson ids, and `forget` (compaction) clears it with
+  them. With no session id, or `RELATEHACK_DEDUPE=0`, it shows every time. `hook.jsonl` gets `legend: true`
+  when it showed; nothing else in the log changes, so eval 2 reads old and new logs the same way.
+- Dropped from the old header: the file and line span (the agent knows what it is editing; the tag's details
+  say where the lesson sits) and the shell name on command showings.
+- `Pointer.line()` keeps the old format for `relatehack lessons` and the MCP tools' `line` field, so the MCP
+  output and the Inspector snapshots are unchanged. The hook uses the new `Pointer.tag()`.
+- Lesson text containing `</relatehack-lesson` is broken up so it cannot close the tag early.
+- Not measured yet. Compare `eval-lessons` helped against not applicable per project before and after a week of
+  use; that comparison is before/after with a small n, not an A/B.
 ### 2026-11-18 (callers at 1 hop, docs/precision.md section 2)
 - The caller walk stops at 1 hop by default; callees still go to 2. `RELATEHACK_CALLER_HOPS` (0 to 2) puts the
   2-hop walk back for experiments, like `RELATEHACK_READ_HOPS`. Drift walks callees only, so it is unchanged.

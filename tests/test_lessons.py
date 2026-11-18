@@ -303,6 +303,8 @@ def test_pointer_line_format(world):
     lid = world.remember("fail raises ValueError, not RuntimeError", [FAIL], kind="fact", polarity="do")["id"]
     p = {p.id: p for p in world.pointers("pkg/core.py", _lines(world, STEP))}[lid]
     assert p.line() == f"{lid}  fact  [fresh; callee Base.fail, 1 hop]  fail raises ValueError, not RuntimeError"
+    assert p.tag() == (f'<relatehack-lesson id="{lid}">fail raises ValueError, not RuntimeError '
+                       '(fact; fresh; callee Base.fail, 1 hop)</relatehack-lesson>')
 
 
 # ---- writes --------------------------------------------------------------------------------

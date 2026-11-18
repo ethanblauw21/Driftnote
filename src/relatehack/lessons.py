@@ -542,19 +542,31 @@ class Pointer:
     score: float
     drift: list = field(default_factory=list)
 
-    def line(self) -> str:
+    def _where(self) -> str:
         if self.dir == "command":
-            where = f"on {self.via}"
-        elif self.hops == 0:
-            where = f"on {short(self.via)}"
-        elif self.dir == "inside":
-            where = f"inside {short(self.via)}"
-        else:
-            where = f"{self.dir} {short(self.via)}, {self.hops} hop{'s' if self.hops > 1 else ''}"
-        note = self.status
+            return f"on {self.via}"
+        if self.hops == 0:
+            return f"on {short(self.via)}"
+        if self.dir == "inside":
+            return f"inside {short(self.via)}"
+        return f"{self.dir} {short(self.via)}, {self.hops} hop{'s' if self.hops > 1 else ''}"
+
+    def _note(self) -> str:
         if self.status == "drifted" and self.drift:
-            note = f"drifted: {short(self.drift[0]['dep'])} changed"
-        return f"{self.id}  {self.kind}  [{note}; {where}]  {self.text}"
+            return f"drifted: {short(self.drift[0]['dep'])} changed"
+        return self.status
+
+    def line(self) -> str:
+        """The listing format (`relatehack lessons`, the MCP tools' `line` field): id and details first."""
+        return f"{self.id}  {self.kind}  [{self._note()}; {self._where()}]  {self.text}"
+
+    def tag(self) -> str:
+        """The hook's format: one tag per lesson, the text first and the details after it, so the part that should
+        change what the agent does comes first (docs/precision.md section 1). Command lessons have no status:
+        they are always fresh."""
+        details = [self.kind] + ([] if self.dir == "command" else [self._note()]) + [self._where()]
+        text = self.text.replace("</relatehack-lesson", "</ relatehack-lesson")  # keep the tag closable
+        return f'<relatehack-lesson id="{self.id}">{text} ({"; ".join(details)})</relatehack-lesson>'
 
 
 def _score(hops: int, degree: int) -> float:
