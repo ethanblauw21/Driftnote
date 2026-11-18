@@ -120,7 +120,8 @@ that. Leave it until the other four have been in use for a few days.
 
 ## Also queued, smaller
 
-- `promote` should say to pass `--store .relatehack/graph.rl` when it cannot find the store.
+- Done 2026-11-18 (`fix/promote-store-hint`): `promote` defaults to `.relatehack/graph.rl` in the current folder
+  and names `--store` when it cannot find the store.
 - Importing lessons from a git worktree into the main checkout's store (4 lessons are waiting on this).
 - Done 2026-11-18 (`fix/eval-save-location`): `eval-lessons --save` writes into this repo's `benchmarks/results/`
   only for this repo's own store and log, and next to the store otherwise.

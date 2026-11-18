@@ -122,10 +122,21 @@ def cmd_remember(args) -> int:
     return 0
 
 
+PROJECT_STORE = Path(".relatehack") / "graph.rl"  # where setup-claude puts a project's store
+
+
 def cmd_promote(args) -> int:
     path = env.user_store_path()
     if not path:
         raise SystemExit("the machine store is off (RELATEHACK_USER_STORE=off)")
+    if args.store is None:
+        if not PROJECT_STORE.exists():
+            raise SystemExit(f"no project store at {PROJECT_STORE} here: run this in the project's folder, or pass "
+                             f"--store <project>/{PROJECT_STORE.as_posix()}")
+        args.store = str(PROJECT_STORE)
+    elif not Path(args.store).exists():
+        raise SystemExit(f"no store at {args.store}: pass the project's store, usually "
+                         f"--store {PROJECT_STORE.as_posix()} in the project's folder")
     env.ensure_store(path)
     with env.store(args.store, write=True) as con, env.store(path, write=True) as mcon:
         print(json.dumps(L.promote(con, mcon, args.id)))
@@ -332,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
     ls.set_defaults(fn=cmd_lessons)
     pr = sub.add_parser("promote", help="share a project's command lesson with every project on this machine")
     pr.add_argument("id")
-    pr.add_argument("--store", required=True)
+    pr.add_argument("--store", help=f"the project's store (default: {PROJECT_STORE.as_posix()} in the current folder)")
     pr.set_defaults(fn=cmd_promote)
     one = sub.add_parser("lesson", help="one lesson in full, with anchor status")
     one.add_argument("id")

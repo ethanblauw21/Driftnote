@@ -115,7 +115,7 @@ relatehack remember "..." -a "cmd:git push --force" --store .relatehack/graph.rl
   machine, share it with every project:
 
   ```
-  relatehack promote L-1234abcd --store .relatehack/graph.rl
+  relatehack promote L-1234abcd        # in the project's folder; elsewhere add --store <project>/.relatehack/graph.rl
   ```
 
   This copies it to the machine store (`~/.relatehack/user.rl`, or `RELATEHACK_USER_STORE`; `off` disables it)

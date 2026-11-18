@@ -507,6 +507,10 @@
   anyway. It still needs an argument there.
 - The MCP `remember` description mentions `*`; the Inspector snapshot of the tools list was refreshed.
 - L-3581cee0 moves to `cmd:git show *:*` with `os:windows,shell:bash` once `supersede --where` exists.
+### 2026-11-18 (promote finds the project store)
+- `relatehack promote` defaults `--store` to `.relatehack/graph.rl` in the current folder, where `setup-claude`
+  puts it. With no store there, or a `--store` path that doesn't exist, it stops and names the flag and the usual
+  path. Before, a wrong path opened (and created) an empty store and failed with a not-found lesson id.
 
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.

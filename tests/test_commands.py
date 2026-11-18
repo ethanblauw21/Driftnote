@@ -404,3 +404,25 @@ def test_hook_shows_the_git_show_lesson_only_for_the_rev_path_form(store):
     assert _for(store, "m", "git show HEAD", WIN) == []
     assert _for(store, "m", "git show HEAD:src/x.py", WIN, shell="powershell") == []
     assert _for(store, "m", "git show HEAD:src/x.py", LINUX) == []
+
+
+def test_promote_finds_the_project_store_or_says_which_flag_to_pass(tmp_path):
+    """Dogfood friction, 2026-11-17: promote needed --store .relatehack/graph.rl and its error didn't say so."""
+    e = {**os.environ, "RELATEHACK_USER_STORE": str(tmp_path / "home" / "user.rl")}
+
+    def promote(*args, cwd):
+        return subprocess.run([sys.executable, "-m", "relatehack.cli", "promote", *args], capture_output=True,
+                              text=True, env=e, cwd=cwd, stdin=subprocess.DEVNULL, timeout=60)
+    out = promote("L-00000000", cwd=tmp_path)
+    assert out.returncode != 0 and "--store" in out.stderr and ".relatehack/graph.rl" in out.stderr
+    out = promote("L-00000000", "--store", str(tmp_path / "nope.rl"), cwd=tmp_path)
+    assert out.returncode != 0 and "no store at" in out.stderr and not (tmp_path / "nope.rl").exists()
+    proj = tmp_path / "p"
+    store = proj / ".relatehack" / "graph.rl"
+    store.parent.mkdir(parents=True)
+    env.ensure_store(str(store))
+    with env.store(str(store), write=True) as con:
+        lid = L.remember(con, "p", "npx needs the .cmd shim", ["cmd:npx"])["id"]
+    out = promote(lid, cwd=proj)  # no --store: the project's own store is found
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout)["id"] == lid
