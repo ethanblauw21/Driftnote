@@ -495,6 +495,18 @@
 - `parse_where` splits commas inside list items too, so `--where os:windows,shell:bash` is the same as two
   `--where` flags. Before, that form was refused (`os must be one of ...`) by `remember --where` as well.
 - The MCP `supersede` schema gained `where`; the Inspector snapshot of the tools list was refreshed.
+### 2026-11-18 (argument globs, docs/precision.md section 4)
+- A command anchor's argument containing `*` is a glob matched against one whole argument, case-insensitive.
+  Everything else stays an exact, case-insensitive word, and the args still match in order.
+- `*` is the only wildcard. `?` and `[...]` stay literal, because they turn up in real arguments; plain `fnmatch`
+  would have changed what existing anchors with those characters mean.
+- Checked by tests: quoted `"HEAD:src/my file.py"` matches, because the parser strips quotes before matching (bash
+  and PowerShell); `git show HEAD` and `git show --stat abc` don't match `*:*`; `*:*` never spans two arguments.
+  `git show C:\x` does match `*:*`. That's accepted as unusual enough not to matter (judged).
+- A literal `*` in an existing anchor (`cmd:git add *`) now matches any one argument, which is what it meant
+  anyway. It still needs an argument there.
+- The MCP `remember` description mentions `*`; the Inspector snapshot of the tools list was refreshed.
+- L-3581cee0 moves to `cmd:git show *:*` with `os:windows,shell:bash` once `supersede --where` exists.
 
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.

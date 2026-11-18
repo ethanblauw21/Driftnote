@@ -95,7 +95,7 @@ version is to leave out every `remote:` lesson unless `--include-remote` is pass
 
 Once this is in, re-scope L-57094abb with `supersede`.
 
-## 4. Argument patterns
+## 4. Argument patterns (done 2026-11-18, `feat/arg-globs`)
 
 A `git show` lesson, probably L-3581cee0 (Git Bash mangles `git show <rev>:<path>`), fired on a `git show` that
 did not use the `<rev>:<path>` form and worked fine (observed, n=1). Args only match as exact words in order

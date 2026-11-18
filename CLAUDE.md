@@ -134,8 +134,9 @@ Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent ho
   splits a Bash or PowerShell command line into invocations (program, args, shell). It skips env assignments,
   wrappers and shell keywords, normalises `C:\\x\\npx.CMD` to `npx`, and looks inside `bash -c`,
   `powershell -Command/-File` and `cmd /c`. A lesson matches when an invocation runs its program with its args as
-  an in-order subsequence, in an environment its `where` allows (os, host, shell, repo, `remote` glob on the
-  `origin` URL read from `.git/config`, no git subprocess). The **machine store**
+  an in-order subsequence (an arg with `*` is a glob on one argument; nothing else is a wildcard), in an
+  environment its `where` allows (os, host, shell, repo, `remote` glob on the `origin` URL read from
+  `.git/config`, no git subprocess). The **machine store**
   (`RELATEHACK_USER_STORE`, default `~/.relatehack/user.rl`, repo id `_machine`) holds command lessons for every
   project on the machine. Only the user writes it, with `relatehack promote`. Tests set it to `off`.
 - **Hook** (`hook.py`). The agent-neutral core plus a Claude Code adapter (`relatehack-hook claude-code`). Fails
