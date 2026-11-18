@@ -308,7 +308,8 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("remember", help="record a lesson anchored to code")
     r.add_argument("text")
     r.add_argument("--anchor", "-a", action="append", required=True, help="symbol fqn (path::scope), unique name, "
-                   "file path, or a command (cmd:npx, 'cmd:git push --force'); repeat for several")
+                   "file path, or a command (cmd:npx, 'cmd:git push --force', 'cmd:git show *:*' where * globs one "
+                   "argument); repeat for several")
     r.add_argument("--where", action="append", help="command lessons only: os:windows|linux|macos, "
                    "shell:bash|powershell, host:this, repo:<repo id> or remote:<glob on host/owner/name, e.g. "
                    "github.com/someone/*>; repeatable")

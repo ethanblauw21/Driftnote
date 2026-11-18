@@ -102,7 +102,8 @@ relatehack remember "..." -a "cmd:git push --force" --store .relatehack/graph.rl
 - **What matches.** The hook reads the command before the Bash or PowerShell tool runs it. It finds every program
   the command runs, including inside `&&` chains, pipes, `$(...)`, `bash -c`, `powershell -Command/-File` and
   `cmd /c`. A lesson on `cmd:git push --force` shows when `git` runs with `push` and later `--force`. A lesson on
-  `cmd:git` shows for any git command. Program names are lower-case, with paths and `.exe/.cmd/.bat` dropped, so
+  `cmd:git` shows for any git command. An argument with `*` in it is a glob on one argument: `cmd:git show *:*`
+  shows for `git show HEAD:src/x.py` but not for `git show HEAD`. `*` is the only wildcard. Program names are lower-case, with paths and `.exe/.cmd/.bat` dropped, so
   `C:\Tools\NPX.CMD` is `npx`.
 - **where** narrows a lesson to `os:windows|linux|macos`, `shell:bash|powershell`, `host:this` (this
   machine's name), `repo:<repo id>` (the project the hook is set up for, or the checkout's folder name) or

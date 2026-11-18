@@ -363,3 +363,44 @@ def test_supersede_where_from_the_cli_and_the_mcp_tool(tmp_path, monkeypatch):
                                                   "where": ["remote:github.com/other/*"]}))
     c = (res[1] if isinstance(res, tuple) else json.loads(res[0].text))["id"]
     assert _where(proj, c) == "remote:github.com/other/*"
+
+
+# ---- argument globs (docs/precision.md section 4) -----------------------------------------
+
+@pytest.mark.parametrize("cmd,shell,hit", [
+    ("git show HEAD:src/x.py", "bash", True),
+    ("git show HEAD~2:README.md --stat", "bash", True),
+    ('git show "HEAD:src/my file.py"', "bash", True),  # quotes are stripped before matching
+    ("git show 'main:a.py'", "bash", True),
+    ("git show 'HEAD:src/x.py'", "powershell", True),
+    ("git show HEAD", "bash", False),  # the form that works fine under Git Bash: no lesson
+    ("git show --stat abc123", "bash", False),
+    ("git show C:\\x", "bash", True),  # a Windows path has a colon too; unusual enough to accept (judged)
+    ("git log HEAD:src/x.py", "bash", False),  # the program and the literal args still have to match
+])
+def test_a_star_argument_is_a_glob_against_one_argument(cmd, shell, hit):
+    inv = C.invocations(cmd, shell)[0]
+    want = C.parse_ref("cmd:git show *:*")
+    assert (inv.name == want[0] and C.args_match(want[1], inv.args)) is hit
+
+
+def test_glob_details():
+    assert C.parse_ref("cmd:git show *:*") == ("git", ["show", "*:*"])
+    assert C.args_match(["add", "*"], ["add", "src/x.py"])  # a literal * now matches any one argument
+    assert not C.args_match(["add", "*"], ["add"])  # ...but still needs one
+    assert C.args_match(["*.PS1"], ["-File", "deploy.ps1"])  # case-insensitive
+    assert not C.args_match(["*:*"], ["HEAD", "src/x.py"])  # one argument, not across two
+    assert C.args_match(["a?b"], ["A?B"]) and not C.args_match(["a?b"], ["axb"])  # only * is a wildcard
+    assert C.args_match(["[x]*"], ["[x]y"]) and not C.args_match(["[x]*"], ["xy"])
+    assert C.args_match(["push", "--force*"], ["push", "origin", "--force-with-lease"])
+    assert not C.args_match(["--force*", "push"], ["push", "--force"])  # order still matters
+
+
+def test_hook_shows_the_git_show_lesson_only_for_the_rev_path_form(store):
+    with env.store(store, write=True) as con:
+        lid = L.remember(con, "m", "Git Bash mangles git show <rev>:<path>: prefix MSYS_NO_PATHCONV=1",
+                         ["cmd:git show *:*"], where=["os:windows", "shell:bash"])["id"]
+    assert [p.id for p in _for(store, "m", "git show HEAD:src/x.py | head", WIN)] == [lid]
+    assert _for(store, "m", "git show HEAD", WIN) == []
+    assert _for(store, "m", "git show HEAD:src/x.py", WIN, shell="powershell") == []
+    assert _for(store, "m", "git show HEAD:src/x.py", LINUX) == []

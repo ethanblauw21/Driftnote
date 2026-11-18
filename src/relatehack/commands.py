@@ -396,7 +396,19 @@ def scoped(where: str | None) -> bool:
     return bool(where) and any(c.partition(":")[0] in SCOPED_KEYS for c in where.split(","))
 
 
+def _arg_matcher(w: str):
+    """An exact, case-insensitive match, or with a `*` in it, a glob against one whole argument. `*` is the only
+    wildcard (any run of characters, including none); `?` and `[` stay literal, since they turn up in real
+    arguments. `*:*` is "an argument shaped like <rev>:<path>" (docs/precision.md section 4)."""
+    w = w.lower()
+    if "*" not in w:
+        return lambda g: g == w
+    rx = re.compile(".*".join(re.escape(part) for part in w.split("*")), re.S)
+    return lambda g: rx.fullmatch(g) is not None
+
+
 def args_match(want: list[str], got: list[str]) -> bool:
-    """Every wanted argument appears in the invocation's arguments, in order (case-insensitive)."""
+    """Every wanted argument matches one of the invocation's arguments, in order (case-insensitive; a wanted
+    argument containing `*` is a glob, see `_arg_matcher`)."""
     it = iter(a.lower() for a in got)
-    return all(any(w.lower() == g for g in it) for w in want)
+    return all(any(m(g) for g in it) for m in map(_arg_matcher, want))
