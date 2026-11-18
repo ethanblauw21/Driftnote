@@ -69,11 +69,41 @@ def test_claude_code_edit_injects_callee_lesson(repo):
     assert out.returncode == 0, out.stderr
     ctx = json.loads(out.stdout)["hookSpecificOutput"]
     assert ctx["hookEventName"] == "PreToolUse"
-    assert f"{lid}  pitfall  [fresh; callee Base.fail, 1 hop]" in ctx["additionalContext"]
-    assert "relatehack lessons for pkg/core.py 14" in ctx["additionalContext"]
+    lines = ctx["additionalContext"].splitlines()
+    assert lines[0] == (f'<relatehack-lesson id="{lid}">fail raises ValueError, not RuntimeError '
+                        '(pitfall; fresh; callee Base.fail, 1 hop)</relatehack-lesson>')
+    assert lines[-1] == hook.LEGEND and "feedback: helped | not_applicable | wrong" in lines[-1]
     rec = json.loads((tmp / "hook.jsonl").read_text().splitlines()[-1])
     assert rec["shown"][0]["id"] == lid and rec["path"] == "pkg/core.py" and rec["session"] == "sess-1"
-    assert "feedback helped|not_applicable|wrong" in ctx["additionalContext"]
+    assert rec["legend"] is True
+
+
+def test_lessons_lead_and_the_legend_follows_once_per_session(repo):
+    """docs/precision.md section 1: the text first, the legend after the lessons and only once, until compaction."""
+    root, store, lid, e, tmp = repo
+    with env.store(store, write=True) as con:
+        other = L.remember(con, "fx", "step prints before it fails", [STEP])["id"]
+        cmd = L.remember(con, "fx", "git: use the wrapper", ["cmd:git"], where=["shell:bash"])["id"]
+    cfg = hook.Config(store=store, repo="fx", root=root)
+    ev = {"tool": "Edit", "path": str(root / "pkg" / "core.py"), "old_strings": ['        print("x")'],
+          "session": "leg"}
+    first = hook.pointers_for(ev, cfg)
+    assert [x.split('"')[1] for x in first[:-1]] == [other, lid] and first[-1] == hook.LEGEND
+    bash = {"tool": "Bash", "command": "git status", "shell": "bash", "session": "leg"}
+    assert hook.pointers_for(bash, cfg) == [f'<relatehack-lesson id="{cmd}">git: use the wrapper '
+                                            '(pitfall; on git (shell:bash))</relatehack-lesson>']  # no legend again
+    hook.forget({"session_id": "leg"}, cfg)
+    assert hook.pointers_for(bash, cfg)[-1] == hook.LEGEND  # compaction: the legend comes back with the lessons
+    assert hook.pointers_for({**bash, "session": None}, cfg)[-1] == hook.LEGEND  # no session: always
+
+
+def test_a_closing_tag_in_lesson_text_cannot_end_the_tag_early(repo):
+    root, store, lid, e, tmp = repo
+    with env.store(store, write=True) as con:
+        L.remember(con, "fx", "never write </relatehack-lesson> in a step docstring", [STEP])
+    out = hook.pointers_for({"tool": "Edit", "path": str(root / "pkg" / "core.py"),
+                             "old_strings": ['        print("x")']}, hook.Config(store=store, repo="fx", root=root))
+    assert all(x.count("</relatehack-lesson>") == 1 for x in out[:-1])
 
 
 def test_a_session_sees_each_lesson_once_until_compaction(repo):

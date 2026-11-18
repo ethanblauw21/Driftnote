@@ -14,7 +14,7 @@ helped, 10 not applicable, 0 wrong. Ten of those thirteen were repeats, which th
 handles. Nothing has come back wrong, so the lessons themselves are not the problem. When they show, and how they
 look when they do, is.
 
-## 1. Lead with the lesson
+## 1. Lead with the lesson (done 2026-11-18, `feat/lesson-first-format`)
 
 Today a code pointer looks like this:
 

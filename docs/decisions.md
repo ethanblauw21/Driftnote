@@ -436,6 +436,21 @@
     can be read and still not acted on; a refused tool call can't be skimmed past.
   - Measure it: compare `eval-lessons` helped vs not applicable before and after the format change.
 
+### 2026-11-18 (lesson-first pointer format, docs/precision.md section 1)
+- The hook shows each lesson as `<relatehack-lesson id="L-...">text (kind; status; where)</relatehack-lesson>`,
+  text first. Command lessons are the same without the status, since they are always fresh.
+- The legend (statuses, where to read more, how to report) comes after the lessons, once per session. The
+  session's seen file records it as `legend` next to the lesson ids, and `forget` (compaction) clears it with
+  them. With no session id, or `RELATEHACK_DEDUPE=0`, it shows every time. `hook.jsonl` gets `legend: true`
+  when it showed; nothing else in the log changes, so eval 2 reads old and new logs the same way.
+- Dropped from the old header: the file and line span (the agent knows what it is editing; the tag's details
+  say where the lesson sits) and the shell name on command showings.
+- `Pointer.line()` keeps the old format for `relatehack lessons` and the MCP tools' `line` field, so the MCP
+  output and the Inspector snapshots are unchanged. The hook uses the new `Pointer.tag()`.
+- Lesson text containing `</relatehack-lesson` is broken up so it cannot close the tag early.
+- Not measured yet. Compare `eval-lessons` helped against not applicable per project before and after a week of
+  use; that comparison is before/after with a small n, not an A/B.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Start of each session: `docs/next-session.md` (current state and a paste-in prompt).

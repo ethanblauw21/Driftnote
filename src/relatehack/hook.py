@@ -1,5 +1,5 @@
 """The lesson hook: before an agent reads or edits code, show the lessons anchored to that code and to its
-call-graph neighbours, as one-line pointers.
+call-graph neighbours, one `<relatehack-lesson>` tag each, with a legend once per session.
 
 The core is agent-neutral: `pointers_for(event, cfg)` takes {tool, path, ranges | old_strings} and returns
 lines. Adapters translate an agent's hook payload into that event and its output format. Only a Claude Code
@@ -46,6 +46,22 @@ READ_HOPS = 0
 # each repeat drew its own feedback report. The agent already has the text in context; compaction resets it.
 SEEN_DIR = "seen"
 SEEN_KEEP_S = 7 * 86400  # session files older than this are pruned when a new session starts
+# Each lesson is one tag, text first (docs/precision.md section 1). The legend (what the statuses mean, how to
+# report) used to lead every showing, about 230 characters before the first lesson (measured). It now follows the
+# lessons, once per session: the seen file records it under LEGEND_KEY (lesson ids start with L-, so they can't
+# collide), and compaction clears it with everything else.
+LEGEND_KEY = "legend"
+LEGEND = ("relatehack: each relatehack-lesson above is anchored to the code or command you are about to touch. "
+          "Status: fresh | drifted = a callee changed since | stale = this code changed since, unverified | "
+          "orphaned = code gone. Full lesson: the lesson tool or `relatehack lesson <id>`. Report each one with "
+          "feedback: helped | not_applicable | wrong.")
+
+
+def render(ptrs: list, legend: bool) -> list[str]:
+    """One tag per lesson, then the legend if this session hasn't had it."""
+    if not ptrs:
+        return []
+    return [p.tag() for p in ptrs] + ([LEGEND] if legend else [])
 
 
 @dataclass
@@ -146,18 +162,14 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
     except Exception as e:  # noqa: BLE001 - fail open, but leave a trace
         ptrs, outcome, error = [], "error", _err(e)
     ptrs, repeats = _drop_seen(ptrs, seen, seen_at)
-    lines = []
-    if ptrs:
-        span = "" if ranges is None else " " + ", ".join(f"{a}-{b}" if a != b else f"{a}" for a, b in ranges)
-        lines.append(f"relatehack lessons for {rel}{span} (status: fresh | drifted | stale = code changed since "
-                     "the lesson | orphaned = code gone; detail: lesson tool or `relatehack lesson <id>`; "
-                     "report: feedback helped|not_applicable|wrong):")
-        lines += ["  " + p.line() for p in ptrs]
+    lines = render(ptrs, LEGEND_KEY not in seen)
     if cfg.log:
         rec = {"at": time.time(), "session": event.get("session"), "tool": event.get("tool"), "repo": repo,
                "path": rel, "ranges": ranges, "max_hops": hops, "outcome": outcome,
                "shown": [{"id": p.id, "status": p.status, "hops": p.hops, "dir": p.dir} for p in ptrs],
                "tiers": live.tiers if live else None, "ms": round((time.perf_counter() - t0) * 1000, 1)}
+        if lines and lines[-1] == LEGEND:
+            rec["legend"] = True
         if repeats:
             rec["repeats"] = repeats  # matched but not shown: this session has already seen them
         if needle_missing:
@@ -174,7 +186,7 @@ def command_pointers(event: dict, cfg: Config, cwd: str | None = None, t0: float
 
     t0 = time.perf_counter() if t0 is None else t0
     shell = "powershell" if str(event.get("shell", "")).lower() in ("powershell", "pwsh") else "bash"
-    outcome, error, ptrs, names, repeats = "ok", None, [], [], []
+    outcome, error, ptrs, names, repeats, shown_before = "ok", None, [], [], [], set()
     try:
         invs = commands.invocations(event["command"], shell)
         names = sorted({i.name for i in invs})
@@ -201,16 +213,14 @@ def command_pointers(event: dict, cfg: Config, cwd: str | None = None, t0: float
         ptrs, repeats = _drop_seen(ptrs, shown_before, seen_at)
     except Exception as e:  # noqa: BLE001 - fail open, but leave a trace
         ptrs, outcome, error = [], "error", _err(e)
-    lines = []
-    if ptrs:
-        lines.append(f"relatehack lessons for this {shell} command (report: feedback helped|not_applicable|wrong; "
-                     "detail: lesson tool or `relatehack lesson <id>`):")
-        lines += ["  " + p.line() for p in ptrs]
+    lines = render(ptrs, LEGEND_KEY not in shown_before)
     if cfg.log:
         rec = {"at": time.time(), "session": event.get("session"), "tool": event.get("tool"), "shell": shell,
                "commands": names, "outcome": outcome,
                "shown": [{"id": p.id, "status": p.status, "hops": p.hops, "dir": p.dir} for p in ptrs],
                "ms": round((time.perf_counter() - t0) * 1000, 1)}
+        if lines and lines[-1] == LEGEND:
+            rec["legend"] = True
         if repeats:
             rec["repeats"] = repeats
         if error:
@@ -253,7 +263,7 @@ def _drop_seen(ptrs: list, seen: set[str], path: Path | None) -> tuple[list, lis
                 path.parent.mkdir(parents=True, exist_ok=True)
                 _prune(path.parent)
             tmp = path.with_suffix(f".{os.getpid()}.tmp")
-            tmp.write_text(json.dumps(sorted(seen | {p.id for p in ptrs})), encoding="utf-8")
+            tmp.write_text(json.dumps(sorted(seen | {p.id for p in ptrs} | {LEGEND_KEY})), encoding="utf-8")
             os.replace(tmp, path)
         except OSError:
             pass
