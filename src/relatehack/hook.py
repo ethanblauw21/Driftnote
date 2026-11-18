@@ -19,6 +19,8 @@ Config (env vars, so any agent can pass them):
   RELATEHACK_ROOT   repo root on disk (default: the git top level of the file, then the agent's cwd)
   RELATEHACK_HOOK_LOG  optional JSONL file; every call appends what it showed, for dogfooding review
   RELATEHACK_DEDUPE    0 shows every lesson on every call, as before once-per-session showing (for eval)
+  RELATEHACK_CALLER_HOPS  how far an Edit walks up to callers (default 1; callees always go to 2)
+  RELATEHACK_READ_HOPS    how far a Read walks (default 0)
 """
 
 import hashlib
@@ -148,6 +150,7 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
     hops = lessons.MAX_HOPS
     if str(event.get("tool", "")).lower() == "read":
         hops = int(os.environ.get("RELATEHACK_READ_HOPS", READ_HOPS))
+    callers = lessons.default_caller_hops()  # RELATEHACK_CALLER_HOPS, else 1 (lessons.CALLER_HOPS)
     outcome, error, live = "ok", None, None
     seen_at = _seen_path(cfg, event.get("session"))
     seen = _seen_load(seen_at)
@@ -156,7 +159,7 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
             cur = con.cursor()
             live = lessons.Live(cur, repo, root)
             ptrs = lessons.for_location(cur, repo, rel, ranges, n=MAX_POINTERS + len(seen), live=live,
-                                        max_hops=hops)
+                                        max_hops=hops, caller_hops=callers)
     except env.StoreBusy:
         ptrs, outcome = [], "busy"
     except Exception as e:  # noqa: BLE001 - fail open, but leave a trace
@@ -165,7 +168,7 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
     lines = render(ptrs, LEGEND_KEY not in seen)
     if cfg.log:
         rec = {"at": time.time(), "session": event.get("session"), "tool": event.get("tool"), "repo": repo,
-               "path": rel, "ranges": ranges, "max_hops": hops, "outcome": outcome,
+               "path": rel, "ranges": ranges, "max_hops": hops, "caller_hops": callers, "outcome": outcome,
                "shown": [{"id": p.id, "status": p.status, "hops": p.hops, "dir": p.dir} for p in ptrs],
                "tiers": live.tiers if live else None, "ms": round((time.perf_counter() - t0) * 1000, 1)}
         if lines and lines[-1] == LEGEND:
