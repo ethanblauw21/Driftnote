@@ -436,6 +436,13 @@
     can be read and still not acted on; a refused tool call can't be skimmed past.
   - Measure it: compare `eval-lessons` helped vs not applicable before and after the format change.
 
+### 2026-11-18 (eval-lessons --save location)
+- `eval-lessons --save` writes to `benchmarks/results/` only when the store and the hook log are both inside this
+  repo. Otherwise it writes to `<store dir>/eval/`, which `setup-claude` already keeps out of git (it is under
+  `.relatehack/`), and says so. Writing next to the store, rather than refusing, keeps the before/after files
+  for work projects without copying them anywhere public.
+- The log is checked as well as the store, because the log carries the paths.
+- `--save` takes a plain name; a path (`../x`, `a/b`) is refused.
 ### 2026-11-18 (command lessons scoped to a repo or remote, docs/precision.md section 3)
 - Two new `where` keys. `repo:<id>` is the project's repo id (`RELATEHACK_REPO`, else the checkout's folder
   name). `remote:<glob>` is an fnmatch glob against the `origin` URL normalised to `host/owner/name`: lower-case,

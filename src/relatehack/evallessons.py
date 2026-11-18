@@ -24,7 +24,7 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from .evalcode import RESULTS, stamp
+from .evalcode import RESULTS, ROOT, stamp
 
 OUTCOMES = ("helped", "not_applicable", "wrong", "unreported")
 WINDOW_S = 2 * 3600
@@ -219,11 +219,30 @@ def render(res: dict) -> str:
     return "\n".join(out)
 
 
-def save(res: dict, name: str) -> Path:
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    p = RESULTS / f"{name}.json"
+def _inside(path: str | Path, root: Path) -> bool:
+    try:
+        Path(path).resolve().relative_to(root.resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def results_dir(store: str | Path, log: str | Path, root: Path = ROOT) -> Path:
+    """Where `--save` writes. This repo's `benchmarks/results/` only when both the store and the hook log are
+    this repo's. Otherwise `<store dir>/eval/` next to the store. Saved results carry paths and lesson ids, and a
+    work store's would put work paths into a repo that goes public (docs/upkeep.md, "Work repos and redaction")."""
+    if _inside(store, root) and _inside(log, root):
+        return root / "benchmarks" / "results"
+    return Path(store).resolve().parent / "eval"
+
+
+def save(res: dict, name: str, out_dir: Path = RESULTS) -> Path:
+    if not name or Path(name).name != name or name in (".", ".."):
+        raise ValueError(f"--save takes a plain name, not a path: {name!r}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    p = out_dir / f"{name}.json"
     p.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
-    (RESULTS / f"{name}.md").write_text(render(res) + "\n", encoding="utf-8")
+    (out_dir / f"{name}.md").write_text(render(res) + "\n", encoding="utf-8")
     return p
 
 
