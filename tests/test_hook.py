@@ -280,6 +280,23 @@ def test_rerunning_setup_replaces_a_broken_hook_entry(tmp_path):
     assert ours == [setup_claude.MATCHER]
 
 
+def test_stop_reindex_gets_a_longer_timeout_and_rerunning_setup_raises_an_old_one(tmp_path):
+    from relatehack import setup_claude
+    root = tmp_path / "fx"
+    shutil.copytree(FIXTURE, root, ignore=shutil.ignore_patterns("expected.json"))
+    setup_claude.setup(root)
+    path = root / ".claude" / "settings.local.json"
+    s = json.loads(path.read_text())
+    assert [h["timeout"] for g in s["hooks"]["Stop"] for h in g["hooks"]] == [60]
+    assert all(h["timeout"] == 10 for g in s["hooks"]["PreToolUse"] for h in g["hooks"] if "relatehack-hook" in h["command"])
+    # A settings file written before the change has the same command at 10 s: replaced, not duplicated.
+    s["hooks"]["Stop"][0]["hooks"][0]["timeout"] = 10
+    path.write_text(json.dumps(s))
+    setup_claude.setup(root, index=False)
+    stop = json.loads(path.read_text())["hooks"]["Stop"]
+    assert [h["timeout"] for g in stop for h in g["hooks"]] == [60]
+
+
 def test_reindex_accepts_a_string_root(repo):
     root, store, lid, e, tmp = repo
     assert hook.reindex(hook.Config(store=store, repo="fx", root=str(root)))["invariants"] == "ok"

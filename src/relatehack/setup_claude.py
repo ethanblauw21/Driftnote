@@ -137,7 +137,14 @@ def _cmd(exe: str, *args: str, platform: str | None = None) -> str:
     return " ".join(shlex.quote(p) for p in (exe, *args))
 
 
+# The Stop reindex re-extracts the changed files and writes the store, which can pass 10 s on a big repo; Claude Code
+# kills a hook at its timeout, and then that turn's code never reaches the graph. The lesson hooks stay at 10 s.
+TIMEOUTS = {"Stop": 60}
+DEFAULT_TIMEOUT = 10
+
+
 def _ensure_hook(hooks: dict, event: str, matcher: str | None, command: str) -> bool:
+    timeout = TIMEOUTS.get(event, DEFAULT_TIMEOUT)
     groups = hooks.setdefault(event, [])
     # Drop relatehack hook entries written by an earlier setup that differ from this one (a moved venv, the
     # broken Windows quoting, or an older matcher), so re-running setup repairs settings instead of stacking
@@ -147,7 +154,8 @@ def _ensure_hook(hooks: dict, event: str, matcher: str | None, command: str) -> 
     for g in groups:
         hs = g.get("hooks", [])
         mine_stale = [h for h in hs if "relatehack-hook" in h.get("command", "")
-                      and (h.get("command") != command or g.get("matcher") != matcher)]
+                      and (h.get("command") != command or g.get("matcher") != matcher
+                           or h.get("timeout") != timeout)]
         if mine_stale:
             g["hooks"] = [h for h in hs if h not in mine_stale]
             if not g["hooks"]:
@@ -155,9 +163,10 @@ def _ensure_hook(hooks: dict, event: str, matcher: str | None, command: str) -> 
         kept.append(g)
     groups[:] = kept
     for g in groups:
-        if g.get("matcher") == matcher and any(h.get("command") == command for h in g.get("hooks", [])):
+        if g.get("matcher") == matcher and any(h.get("command") == command and h.get("timeout") == timeout
+                                               for h in g.get("hooks", [])):
             return False
-    group = {"hooks": [{"type": "command", "command": command, "timeout": 10}]}
+    group = {"hooks": [{"type": "command", "command": command, "timeout": timeout}]}
     if matcher is not None:
         group = {"matcher": matcher, **group}
     groups.append(group)
