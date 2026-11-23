@@ -512,6 +512,41 @@
   puts it. With no store there, or a `--store` path that doesn't exist, it stops and names the flag and the usual
   path. Before, a wrong path opened (and created) an empty store and failed with a not-found lesson id.
 
+### 2026-11-23 (a store that wouldn't open for four days)
+- What happened: from 2026-11-19 18:56 UTC every open of claude-conductor's store failed with `WAL commit
+  timestamp 27737 must advance past 27737` (Relate 1.0.1). The hook, both MCP servers, the Stop re-index and
+  `setup-claude` each logged it and showed nothing: 2,191 errors in `hook.jsonl`, no lessons shown or saved
+  (measured).
+- On disk (measured, read with Relate's own storage crate): the published checkpoint says LSN 21027 at commit
+  timestamp 27737, and the WAL's first record is LSN 21028, also at 27737. That record and the 16 after it were
+  one re-index's batches (code properties only, no lessons).
+- Cause (read from Relate 1.0.1's source; the final race was not reproduced in 6 tries, so judged likely):
+  a commit that takes one connection's WAL past 64 MB or 10,000 commits rotates the segment, pins the closed
+  segment's (LSN, timestamp) and releases the WAL lock. A background thread then dumps the snapshot at
+  `max(pin_ts, graph.commit_ts())`. If the writer's next autocommitted batch commits before that thread reads
+  `graph.commit_ts()`, the snapshot is stamped with that batch's timestamp but the older LSN, and replay refuses
+  that batch on every later open. It is one process racing itself, not concurrent writers: Relate's per-process
+  lock held (two processes can't both open a store read-write, measured).
+- Why one connection's WAL got that big: a clean close checkpoints, but a killed process doesn't, and the next
+  opener replays and keeps its WAL. A re-index takes 5-6 s (measured) under a 10 s Stop-hook timeout, and 60
+  re-indexes killed at random points left 87 un-checkpointed records (27 MB) without ever breaking the store
+  (measured). WAL inherited that way plus one re-index's 18 MB (measured) can cross 64 MB in the middle of a
+  re-index. Inherited WAL also slows every open: 2.7 s for that 27 MB (measured), against the hook's 0.5 s wait.
+- Relate's later releases (1.0.2, 1.1.0, 1.2.0) and its issues mention no fix for this (searched 2026-11-23).
+- Fix: `env.store(write=True)` calls `flush()`, Relate's synchronous checkpoint, before the first statement.
+  Inherited WAL is folded in with nothing of ours in flight, so only a single session writing 64 MB itself
+  could reach the background checkpoint. Cost about 0.04 s on a clean store, 0.4 s with 27 MB inherited
+  (measured). Readers can't checkpoint and don't need to.
+- Loud, not silent: a storage error on a file that exists, other than the lock, raises `env.StoreBroken`
+  (`StoreBusy` and it are both `StoreUnavailable`). The hook adds a `<relatehack-error>` tag for the agent and
+  a `systemMessage` for the user, once per session per store; the Stop re-index sends the `systemMessage`; MCP
+  tools fail with the remedy as a `ToolError`. `relatehack doctor` checks a store. A missing store is not
+  broken: it is a setup state and keeps Relate's own error.
+- Recovery: `scripts/rl-rebuild` writes a new store from the checkpoint alone (`docs/upkeep.md`, "A store that
+  won't open"). The repaired store holds 8 lessons (7 active, 1 promoted) with their anchors and hits, and every
+  lesson id the hook ever showed from that project, except L-3581cee0, which lives in the machine store
+  (measured against `hook.jsonl`).
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Start of each session: `docs/next-session.md` (current state and a paste-in prompt).

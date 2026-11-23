@@ -41,7 +41,7 @@ class Ctx:
                 return fn(con)
         except L.LessonError as e:
             raise ToolError(str(e)) from e
-        except env.StoreBusy as e:
+        except env.StoreUnavailable as e:
             raise ToolError(str(e)) from e
 
     def machine_ready(self) -> bool:
@@ -52,7 +52,7 @@ class Ctx:
         try:
             with env.store(self.store, write=False) as con:
                 here = bool(L._rows(con.cursor(), "MATCH (l:Lesson {id: $id}) RETURN l.id AS id", {"id": lesson_id}))
-        except env.StoreBusy as e:
+        except env.StoreUnavailable as e:
             raise ToolError(str(e)) from e
         if here or not self.machine_ready():
             return self.run(lambda con: fn(con, self.repo), write=write)
@@ -167,7 +167,7 @@ def build(ctx: Ctx) -> FastMCP:
     def reindex() -> dict:
         try:
             return hook.reindex(hook.Config(store=ctx.store, repo=ctx.repo, root=ctx.root))
-        except env.StoreBusy as e:
+        except env.StoreUnavailable as e:
             raise ToolError(str(e)) from e
 
     return mcp

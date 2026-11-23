@@ -59,7 +59,7 @@ class Server:
                 cur = con.cursor()
                 cur.execute(q, p or {})
                 return cur.fetchall()
-        except env.StoreBusy as e:
+        except env.StoreUnavailable as e:
             raise ToolError(str(e)) from e
 
     def resolve(self, ref: str, repo: str | None) -> dict:
@@ -128,7 +128,7 @@ def build(srv: Server) -> FastMCP:
         try:
             with env.store(srv.store) as con:
                 hits = search.search(con.cursor(), query, embedder=emb, repo=repo, k=k, arm=arm)
-        except env.StoreBusy as e:
+        except env.StoreUnavailable as e:
             raise ToolError(str(e)) from e
         return {"hits": [{"fqn": h.fqn, "kind": h.kind, "cite": h.cite(), "via": h.via} for h in hits]}
 

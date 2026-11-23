@@ -252,6 +252,32 @@ def cmd_import(args) -> int:
     return 0
 
 
+def cmd_doctor(args) -> int:
+    """Can this store be opened? Exit 0 when it opens (or is only busy), 1 when it is missing or broken."""
+    import relate
+    path = args.store
+    print(f"store {path} (relate {getattr(relate, '__version__', '?')})")
+    if not Path(path).exists():
+        print("missing: no store here. `relatehack setup-claude` (or `relatehack index`) creates one.")
+        return 1
+    try:
+        with env.store(path, wait=args.wait) as con:
+            rows = con.execute("MATCH (l:Lesson) RETURN l.state AS state, count(*) AS n").fetchall()
+            code = con.execute("MATCH (c:Code) RETURN count(*) AS n").fetchall()[0]["n"]
+    except env.StoreBusy:
+        print("busy: another process held the lock for the whole wait. It opens once that run finishes.")
+        return 0
+    except env.StoreBroken as e:
+        print(f"broken: {e.cause}\n"
+              "Relate refuses this file, and it won't heal on its own: the hook, both MCP "
+              "servers and the Stop re-index all fail on it. Back the file up first, then follow docs/upkeep.md, "
+              "\"A store that won't open\".")
+        return 1
+    states = ", ".join(f"{r['state']} {r['n']}" for r in sorted(rows, key=lambda r: str(r["state"]))) or "none"
+    print(f"ok: lessons {states}; code nodes {code}")
+    return 0
+
+
 def cmd_setup_claude(args) -> int:
     from .setup_claude import LESSONS_BLOCK, SetupError, setup
     try:
@@ -403,12 +429,17 @@ def main(argv: list[str] | None = None) -> int:
                          "(per-machine, kept out of git)")
     sc.set_defaults(fn=cmd_setup_claude)
 
+    dr = sub.add_parser("doctor", help="check that a store opens; on a broken store, say how to recover it")
+    dr.add_argument("--store", default=str(Path(".relatehack") / "graph.rl"))
+    dr.add_argument("--wait", type=float, default=3.0, help="seconds to wait for a held lock")
+    dr.set_defaults(fn=cmd_doctor)
+
     args = p.parse_args(argv)
     if args.cmd == "index" and not (args.path or args.pinned):
         p.error("index needs a path or --pinned")
     try:
         return args.fn(args)
-    except (L.LessonError, env.StoreBusy) as e:
+    except (L.LessonError, env.StoreUnavailable) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 

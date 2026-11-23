@@ -1,0 +1,13 @@
+# Rebuild a Relate .rl store from its published checkpoint alone (docs/upkeep.md, "A store that won't open").
+# Pinned to the Relate release relatehack uses (1.0.1); internal crates, so match the tag to the Python package.
+[package]
+name = "rl-rebuild"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+relate-storage = { git = "https://github.com/relatedb/relate", tag = "v1.0.1" }
+relate-executor = { git = "https://github.com/relatedb/relate", tag = "v1.0.1" }
+
+[workspace]

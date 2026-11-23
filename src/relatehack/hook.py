@@ -8,7 +8,8 @@ Bash|PowerShell, where it shows command lessons).
 
 Rules the hook keeps, because it runs inside someone else's agent loop:
 - It never blocks the tool call and never fails it. Any error, or a store busy with an index run, means
-  no output and exit 0.
+  no output and exit 0. The exception is a store Relate refuses to open (env.StoreBroken): that never heals,
+  so the agent gets a <relatehack-error> tag and the user a systemMessage, once per session.
 - It opens the store read-only for the one query and closes it (see env.py on Relate's lock).
 - It never loads the embedding model: lesson retrieval is pure graph.
 - It shows each lesson once per session. Repeats are logged, not shown, until the session is compacted.
@@ -151,7 +152,7 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
     if str(event.get("tool", "")).lower() == "read":
         hops = int(os.environ.get("RELATEHACK_READ_HOPS", READ_HOPS))
     callers = lessons.default_caller_hops()  # RELATEHACK_CALLER_HOPS, else 1 (lessons.CALLER_HOPS)
-    outcome, error, live = "ok", None, None
+    outcome, error, live, broken = "ok", None, None, []
     seen_at = _seen_path(cfg, event.get("session"))
     seen = _seen_load(seen_at)
     try:
@@ -162,10 +163,12 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
                                         max_hops=hops, caller_hops=callers)
     except env.StoreBusy:
         ptrs, outcome = [], "busy"
+    except env.StoreBroken as e:
+        ptrs, outcome, error, broken = [], "broken", _err(e), [e]
     except Exception as e:  # noqa: BLE001 - fail open, but leave a trace
         ptrs, outcome, error = [], "error", _err(e)
     ptrs, repeats = _drop_seen(ptrs, seen, seen_at)
-    lines = render(ptrs, LEGEND_KEY not in seen)
+    lines = broken_lines(broken, seen, seen_at) + render(ptrs, LEGEND_KEY not in seen)
     if cfg.log:
         rec = {"at": time.time(), "session": event.get("session"), "tool": event.get("tool"), "repo": repo,
                "path": rel, "ranges": ranges, "max_hops": hops, "caller_hops": callers, "outcome": outcome,
@@ -189,7 +192,8 @@ def command_pointers(event: dict, cfg: Config, cwd: str | None = None, t0: float
 
     t0 = time.perf_counter() if t0 is None else t0
     shell = "powershell" if str(event.get("shell", "")).lower() in ("powershell", "pwsh") else "bash"
-    outcome, error, ptrs, names, repeats, shown_before = "ok", None, [], [], [], set()
+    outcome, error, ptrs, names, repeats, shown_before, broken = "ok", None, [], [], [], set(), []
+    seen_at = None
     try:
         invs = commands.invocations(event["command"], shell)
         names = sorted({i.name for i in invs})
@@ -216,10 +220,13 @@ def command_pointers(event: dict, cfg: Config, cwd: str | None = None, t0: float
                             ptrs.append(p)
             except env.StoreBusy:
                 outcome = "busy"
+            except env.StoreBroken as e:  # the other store's lessons still show
+                outcome, error = "broken", _err(e)
+                broken.append(e)
         ptrs, repeats = _drop_seen(ptrs, shown_before, seen_at)
     except Exception as e:  # noqa: BLE001 - fail open, but leave a trace
         ptrs, outcome, error = [], "error", _err(e)
-    lines = render(ptrs, LEGEND_KEY not in shown_before)
+    lines = broken_lines(broken, shown_before, seen_at) + render(ptrs, LEGEND_KEY not in shown_before)
     if cfg.log:
         rec = {"at": time.time(), "session": event.get("session"), "tool": event.get("tool"), "shell": shell,
                "commands": names, "outcome": outcome,
@@ -263,17 +270,61 @@ def _drop_seen(ptrs: list, seen: set[str], path: Path | None) -> tuple[list, lis
     racing can both show a lesson, which is the old behaviour, not an error."""
     repeats = [p.id for p in ptrs if p.id in seen]
     ptrs = [p for p in ptrs if p.id not in seen][:MAX_POINTERS]
-    if path is not None and ptrs:
-        try:
-            if not path.exists():
-                path.parent.mkdir(parents=True, exist_ok=True)
-                _prune(path.parent)
-            tmp = path.with_suffix(f".{os.getpid()}.tmp")
-            tmp.write_text(json.dumps(sorted(seen | {p.id for p in ptrs} | {LEGEND_KEY})), encoding="utf-8")
-            os.replace(tmp, path)
-        except OSError:
-            pass
+    if ptrs:
+        _mark_seen(path, seen, {p.id for p in ptrs} | {LEGEND_KEY})
     return ptrs, repeats
+
+
+def _mark_seen(path: Path | None, seen: set[str], keys: set[str]) -> None:
+    """Add keys to the session's seen file (lesson ids, the legend, broken-store warnings). Leaves `seen` alone:
+    callers still read it as what the session had seen before this call. Merges with the file as it is now, so
+    two marks in one call (lessons, then a warning) both land."""
+    if path is None:
+        return
+    try:
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _prune(path.parent)
+        tmp = path.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(sorted(seen | _seen_load(path) | keys)), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+# ---- a store that won't open ----------------------------------------------------------------
+# A busy store is transient and stays quiet. A broken one never heals: from 2026-11-19 one project's store failed
+# every open for four days while the hook logged 2,191 errors and showed nothing, so nobody knew lessons were off
+# (measured from that project's hook.jsonl). Now the agent gets an error tag and the user a systemMessage, once per
+# session per store; seen-file keys start with "broken:" so they can't collide with lesson ids (L-...).
+BROKEN_KEY = "broken:"
+ERROR_TAG = "<relatehack-error"
+
+
+def broken_lines(errs: list, seen: set[str], path: Path | None, key: str = BROKEN_KEY) -> list[str]:
+    """One error tag per broken store this session hasn't been told about (all of them without a seen file)."""
+    lines, keys = [], set()
+    for e in errs:
+        k = key + e.path
+        if k in seen or k in keys:
+            continue
+        keys.add(k)
+        lines.append(f'{ERROR_TAG} store="{e.path}">{e}. Lessons from this store are off until then: tell the user. '
+                     f'Recovery steps: docs/upkeep.md in relatehack, "A store that won\'t open".</relatehack-error>')
+    if keys:
+        _mark_seen(path, seen, keys)
+    return lines
+
+
+def _system_message(path: str, cause: str | None = None) -> str:
+    """The user's copy of the warning (Claude Code shows systemMessage to the user, not the model)."""
+    why = f" ({cause})" if cause else ""
+    return (f"relatehack: lessons are off for this repo. The store {path} can't be opened{why}. "
+            f"Run `relatehack doctor --store {path}`.")
+
+
+def _broken_stores(lines: list[str]) -> list[str]:
+    return [m.group(1) for ln in lines if (m := re.match(ERROR_TAG + r' store="([^"]*)">', ln))]
 
 
 def _prune(folder: Path) -> None:
@@ -372,8 +423,34 @@ def claude_code(stdin: str) -> str:
     lines = pointers_for(event, cfg, cwd=payload.get("cwd"))
     if not lines:
         return ""
-    return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                              "additionalContext": "\n".join(lines)}})
+    out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "\n".join(lines)}}
+    stores = _broken_stores(lines)
+    if stores:
+        out["systemMessage"] = " ".join(_system_message(p) for p in stores)
+    return json.dumps(out)
+
+
+def reindex_hook(cfg: Config, payload: dict) -> str:
+    """The Stop hook: re-index, and tell the user (once per session) when the store won't open.
+    -> stdout for Claude Code ('' for nothing to say)."""
+    from . import env
+    t0 = time.perf_counter()
+    try:
+        result = reindex(cfg, cwd=payload.get("cwd"))
+    except env.StoreBroken as e:
+        if cfg.log:
+            _log(cfg.log, {"at": time.time(), "session": payload.get("session_id"), "mode": "reindex",
+                           "outcome": "broken", "shown": [], "error": _err(e),
+                           "ms": round((time.perf_counter() - t0) * 1000, 1)})
+        seen_at = _seen_path(cfg, payload.get("session_id"))
+        seen = _seen_load(seen_at)
+        key = "broken-stop:" + e.path
+        if key in seen:
+            return ""
+        _mark_seen(seen_at, seen, {key})
+        return json.dumps({"systemMessage": _system_message(e.path, e.cause)})
+    print(json.dumps(result), file=sys.stderr)
+    return ""
 
 
 def reindex(cfg: Config, cwd: str | None = None) -> dict:
@@ -429,7 +506,9 @@ def main(argv: list[str] | None = None) -> int:
                         payload = json.loads(sys.stdin.read() or "{}")
                     except ValueError:
                         pass
-                print(json.dumps(reindex(cfg, cwd=payload.get("cwd"))), file=sys.stderr)
+                out = reindex_hook(cfg, payload)
+                if out:
+                    sys.stdout.write(out)
         else:
             print("usage: relatehack-hook claude-code|generic|reindex|forget|check  (config via RELATEHACK_STORE etc.)",
                   file=sys.stderr)

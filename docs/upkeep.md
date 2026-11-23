@@ -118,4 +118,31 @@ cleans `main`, but the original commits stay reachable from a pushed branch or a
 - A lesson shows `stale` right after it was written: that should not happen any more. If it does, the code
   changed between the edit and the `remember`, and `reindex` first will fix it.
 
+- The agent shows a `<relatehack-error>` tag, or Claude Code says "relatehack: lessons are off for this repo":
+  the store won't open. See the next section.
+
+## A store that won't open
+
+Relate refuses the file, so the hook, both MCP servers and the Stop re-index all fail on it, and they keep
+failing until it is repaired. Each session is told once (an error tag for the agent, a `systemMessage` for you),
+and `hook.jsonl` logs `"outcome": "broken"`. A busy store (another process holds the lock) is different: it
+stays quiet and clears by itself.
+
+1. `relatehack doctor --store <store>` says `missing`, `busy`, `broken: <Relate's error>` or `ok` with the
+   lesson counts.
+2. Back the file up outside the repo before anything else, with any files next to it. Keep the original until a
+   repaired copy is proven.
+3. If the error is `WAL commit timestamp N must advance past N`, the snapshot is sound and only the WAL after it
+   can't replay (docs/decisions.md, 2026-11-23). Rebuild from the snapshot on a copy:
+   `cargo run --release --manifest-path scripts/rl-rebuild/Cargo.toml -- <copy>.rl <repaired>.rl`.
+   It drops everything committed after the last checkpoint. Before trusting it, check that those commits held
+   no lessons: on 2026-11-23 they were 17 batches of one re-index (code properties only).
+4. Prove the lessons: `relatehack lessons --all --store <repaired>.rl --repo <repo> --root <root>`, against an
+   earlier export or the ids in `hook.jsonl` `shown` entries. Then `relatehack doctor` on it.
+5. With every session in that repo closed (their MCP servers open the store on each call), put the repaired
+   file in place and run `relatehack index` (or let the next Stop re-index) to bring the code graph up to date.
+
+Any other `storage error` on a file that exists: back it up, then `relatehack export-lessons` from the newest
+copy that opens. If none opens, re-create the store with `relatehack setup-claude` and re-import the lessons.
+
 If any of this stops matching how the tool behaves, tell me and I will update this file.

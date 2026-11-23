@@ -140,7 +140,8 @@ Lessons sit on top: `lessons` (model, freshness, retrieval) ← `hook` (agent ho
   (`RELATEHACK_USER_STORE`, default `~/.relatehack/user.rl`, repo id `_machine`) holds command lessons for every
   project on the machine. Only the user writes it, with `relatehack promote`. Tests set it to `off`.
 - **Hook** (`hook.py`). The agent-neutral core plus a Claude Code adapter (`relatehack-hook claude-code`). Fails
-  open: any error or a busy store means no output and exit 0. It never loads the embedder. Lessons show as one
+  open: any error or a busy store means no output and exit 0, except a store Relate refuses to open (`env.StoreBroken`),
+  which it reports once per session (`docs/upkeep.md`, "A store that won't open"). It never loads the embedder. Lessons show as one
   `<relatehack-lesson id>` tag each, text first, with the legend after them once per session. Each lesson shows once
   per session (`<store dir>/seen/<session>.json`); repeats are logged as `repeats`, and `relatehack-hook forget`
   (SessionStart on compact) clears the list.
