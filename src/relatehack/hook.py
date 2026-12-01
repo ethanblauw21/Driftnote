@@ -22,6 +22,7 @@ Config (env vars, so any agent can pass them):
   RELATEHACK_DEDUPE    0 shows every lesson on every call, as before once-per-session showing (for eval)
   RELATEHACK_CALLER_HOPS  how far an Edit walks up to callers (default 1; callees always go to 2)
   RELATEHACK_READ_HOPS    how far a Read walks (default 0)
+  RELATEHACK_EDIT_HOPS    how far an Edit walks at most (default 2; 0 = only lessons on the code edited, eval 3 arm C)
 """
 
 import hashlib
@@ -130,6 +131,16 @@ def resolve(event: dict, cfg: Config, cwd: str | None = None) -> tuple[Path, str
     return root, repo, rel, ranges
 
 
+def _env_hops(name: str, default: int) -> int:
+    """A hop override from the environment, clamped to 0..MAX_HOPS. A bad value means the default, not an error."""
+    from . import lessons
+    try:
+        v = int(os.environ.get(name, default))
+    except ValueError:
+        v = default
+    return max(0, min(v, lessons.MAX_HOPS))
+
+
 def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
     """The agent-neutral core. Returns [] whenever there is nothing useful, or anything goes wrong.
     Events are file events {tool, path, ranges | old_strings} or command events {tool, command, shell}."""
@@ -148,9 +159,10 @@ def pointers_for(event: dict, cfg: Config, cwd: str | None = None) -> list[str]:
         return []
     root, repo, rel, ranges = where
     needle_missing = ranges is None and bool(event.get("old_strings")) and event.get("ranges") is None
-    hops = lessons.MAX_HOPS
     if str(event.get("tool", "")).lower() == "read":
-        hops = int(os.environ.get("RELATEHACK_READ_HOPS", READ_HOPS))
+        hops = _env_hops("RELATEHACK_READ_HOPS", READ_HOPS)
+    else:
+        hops = _env_hops("RELATEHACK_EDIT_HOPS", lessons.MAX_HOPS)
     callers = lessons.default_caller_hops()  # RELATEHACK_CALLER_HOPS, else 1 (lessons.CALLER_HOPS)
     outcome, error, live, broken = "ok", None, None, []
     seen_at = _seen_path(cfg, event.get("session"))

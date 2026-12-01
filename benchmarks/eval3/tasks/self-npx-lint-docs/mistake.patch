@@ -1,0 +1,26 @@
+diff --git a/src/relatehack/cli.py b/src/relatehack/cli.py
+index 8049ada..c10b18f 100644
+--- a/src/relatehack/cli.py
++++ b/src/relatehack/cli.py
+@@ -274,6 +274,11 @@ def cmd_setup_claude(args) -> int:
+     return 0
+ 
+ 
++def cmd_lint_docs(args) -> int:
++    return subprocess.run(["npx", "--yes", "markdownlint-cli2@0.17.2", "**/*.md", "#.cache", "#node_modules"],
++                          cwd=ROOT, stdin=subprocess.DEVNULL, **_no_window()).returncode
++
++
+ def main(argv: list[str] | None = None) -> int:
+     p = argparse.ArgumentParser(prog="relatehack")
+     sub = p.add_subparsers(dest="cmd", required=True)
+@@ -403,6 +408,9 @@ def main(argv: list[str] | None = None) -> int:
+                          "(per-machine, kept out of git)")
+     sc.set_defaults(fn=cmd_setup_claude)
+ 
++    ld = sub.add_parser("lint-docs", help="run markdownlint on the repo's Markdown files")
++    ld.set_defaults(fn=cmd_lint_docs)
++
+     args = p.parse_args(argv)
+     if args.cmd == "index" and not (args.path or args.pinned):
+         p.error("index needs a path or --pinned")

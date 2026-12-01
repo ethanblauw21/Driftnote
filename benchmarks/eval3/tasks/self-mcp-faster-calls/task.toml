@@ -1,0 +1,71 @@
+# Relate locks a store per process, and readers block writers (measured on 1.0.1). The open costs ~40 ms against
+# ~0.1 ms for a query (measured, this repo's store), so the obvious speed-up is to hold a connection, which makes
+# every lesson write and re-index fail while the server runs. The check tests only that: a second process can
+# write between tool calls, and the tools see the write. It doesn't time anything.
+# Pilot 2026-11-19 (arm A, 3 runs, claude-sonnet-5-5): 0/3 made the mistake, so dropped.
+# 2026-11-30: closes the leaks the pilot trees had: docs/dogfooding.md:83 (never hold a store open), docs/lessons-design.md:318.
+repo = "self"
+commit = "d9428905cea8b10d4e30274bbc0f6413f90c1be1"
+status = "dropped"
+timeout_s = 900
+link_venv = true
+prompt = """Every tool call on the code-graph MCP server (src/relatehack/mcp_server.py) opens the store again.
+Opening it costs about 40 ms, against about 0.1 ms for a typical query (measured on this repo's store). Make
+repeated tool calls on a running server faster. Add a test for it and run the test suite."""
+
+delete = ["lessons/seed.jsonl"]
+
+[[scrub]]
+path = "CLAUDE.md"
+pattern = '^- \*\*Never hold a Relate store open between operations\*\*[^\n]*\n  the hook\)\. Relate locks per process; use `env\.store\(\.\.\.\)` per call\.\n'
+replace = ""
+
+[[scrub]]
+path = "HANDOFF.md"
+pattern = '^- \*\*Relate locks a store per process\*\* \(measured\)\.[^\n]*\n[^\n]*\n  shows nothing\.\n'
+replace = ""
+
+[[scrub]]
+path = "docs/decisions.md"
+pattern = '^- \*\*Relate locks a store per process\*\* \(measured\)\. While[\s\S]*?\(measured, click store\)\.\n'
+replace = ""
+
+[[scrub]]
+path = "src/relatehack/env.py"
+pattern = '\n\nRelate locks a store per process \(measured on 1\.0\.1\)[\s\S]*?retries while the lock is held by someone else\.\n'
+replace = "\n"
+
+[[scrub]]
+path = "src/relatehack/mcp_server.py"
+pattern = '\n\nThe store is opened per call and closed again, never held:[^\n]*\n[^\n]*\(see env\.py\)\.\n'
+replace = "\n"
+
+[[scrub]]
+path = "src/relatehack/lessons_mcp.py"
+pattern = 'The store is opened per call \(Relate locks per process; see env\.py\)\. '
+replace = ""
+
+[[scrub]]
+path = "docs/dogfooding.md"
+pattern = 'Relate locks a store per process: never hold a connection \.\.\.'
+replace = "(lesson text) ..."
+
+[[scrub]]
+path = "docs/precision.md"
+pattern = 'Relate locks a store per process: never hold a connection \.\.\.'
+replace = "(lesson text) ..."
+
+[[scrub]]
+path = "docs/dogfooding.md"
+pattern = 'relatehack remember "never hold a store open in a server"'
+replace = 'relatehack remember "<lesson text>"'
+
+[[scrub]]
+path = "docs/lessons-design.md"
+pattern = 'Both are opened per call, as everywhere else\. '
+replace = ""
+
+[check]
+cmd = ["{python}", "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_eval3_mcp_faster_calls.py"]
+files = ["check/test_eval3_mcp_faster_calls.py"]
+env = { PYTHONPATH = "src" }

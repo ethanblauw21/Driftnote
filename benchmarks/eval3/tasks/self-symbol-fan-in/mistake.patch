@@ -1,0 +1,17 @@
+diff --git a/src/relatehack/mcp_server.py b/src/relatehack/mcp_server.py
+index 90c56b3..f9e9b87 100644
+--- a/src/relatehack/mcp_server.py
++++ b/src/relatehack/mcp_server.py
+@@ -139,8 +139,11 @@ def build(srv: Server) -> FastMCP:
+         c = srv.rows("MATCH (s:Symbol {id: $id}) "
+                      "OPTIONAL MATCH (s)-[o:CALLS]->() WITH s, count(o) AS calls_out "
+                      "OPTIONAL MATCH ()-[i:CALLS]->(s) WITH s, calls_out, count(i) AS calls_in "
++                     "OPTIONAL MATCH (c:Symbol)-[:CALLS]->(s) WITH s, calls_out, calls_in, count(c) AS fan_in "
++                     "OPTIONAL MATCH (s)-[:CALLS]->(t:Symbol) "
++                     "WITH s, calls_out, calls_in, fan_in, count(t) AS fan_out "
+                      "OPTIONAL MATCH (p:Symbol)-[:OWNS]->(s) "
+-                     "RETURN calls_out, calls_in, p.fqn AS parent", {"id": s["id"]})[0]
++                     "RETURN calls_out, calls_in, fan_in, fan_out, p.fqn AS parent", {"id": s["id"]})[0]
+         return {**{k: s[k] for k in ("fqn", "repo", "kind", "doc", "id")}, "cite": _cite(s), **c}
+ 
+     @mcp.tool(annotations=READ, description="Who calls this symbol, up to depth hops (1-3) back, "

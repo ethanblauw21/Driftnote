@@ -205,6 +205,47 @@ def cmd_eval_lessons(args) -> int:
     return 0
 
 
+def cmd_eval3(args) -> int:
+    from . import eval3 as E3
+    if args.summary:
+        recs = [json.loads(x) for x in Path(args.summary).read_text(encoding="utf-8").splitlines() if x.strip()]
+        print(E3.summarize(recs))
+        return 0
+    try:
+        tasks = E3.load_tasks(Path(args.tasks))
+        if args.list:
+            for t in tasks:
+                print(f"{t.id:32} {t.status:10} {t.repo:10} lessons={len(t.lessons)}")
+            return 0
+        chosen = [t for t in tasks if t.id in args.task] if args.task else []
+        missing = set(args.task or ()) - {t.id for t in chosen}
+        if missing or not chosen:
+            print(f"error: no such task: {sorted(missing) or 'pass --task'}", file=sys.stderr)
+            return 2
+        if args.validate:
+            res = {t.id: E3.validate(t) for t in chosen}
+            print(json.dumps(res, indent=2))
+            return 0 if all(v.get("ok") for r in res.values() for v in r.values() if isinstance(v, dict)) \
+                and not any(r["solution.patch"] == "missing" for r in res.values()) else 1
+        if not args.arm:
+            print("error: pass --arm (A, B, C or D; repeatable)", file=sys.stderr)
+            return 2
+        for t in chosen:
+            for arm in args.arm:
+                for n in range(1, args.runs + 1):
+                    rec = E3.run_one(t, arm, n, tasks, args.model, dry_run=args.dry_run, keep=not args.discard)
+                    line = {k: rec.get(k) for k in ("task", "arm", "run", "pilot", "mistake", "shown", "run_dir")}
+                    print(json.dumps(line))
+                    if args.dry_run:
+                        print(json.dumps({"agent_cmd": rec["agent_cmd"], "check": rec["check"]}, indent=2))
+                    else:
+                        E3.append(rec)
+    except E3.TaskError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def cmd_supersede(args) -> int:
     root, _ = _ctx(args)
     with env.store(args.store, write=True) as con:
@@ -392,6 +433,21 @@ def main(argv: list[str] | None = None) -> int:
     el.add_argument("--save", help="write <name>.json and .md: to benchmarks/results/ for this repo's own store "
                     "and log, else to an eval/ folder next to the store (keeps work paths out of this repo)")
     el.set_defaults(fn=cmd_eval_lessons)
+    e3 = sub.add_parser("eval3", help="eval 3: does a lesson stop an agent repeating a mistake (claude -p A/B)")
+    e3.add_argument("--task", action="append", help="task id under --tasks; repeatable")
+    e3.add_argument("--arm", action="append", choices=("A", "B", "C", "D"),
+                    help="A none, B lessons in CLAUDE.md, C hook at 0 hops, D hook as shipped; repeatable")
+    e3.add_argument("--runs", type=int, default=1)
+    e3.add_argument("--model", default="claude-sonnet-5-5", help="pinned model, recorded with every run")
+    e3.add_argument("--tasks", default=str(ROOT / "benchmarks" / "eval3" / "tasks"))
+    e3.add_argument("--list", action="store_true", help="list tasks and their status")
+    e3.add_argument("--validate", action="store_true",
+                    help="check passes with solution.patch and fails with mistake.patch; no agent")
+    e3.add_argument("--dry-run", action="store_true",
+                    help="build the arm's tree and run the check on the untouched base; no agent, nothing saved")
+    e3.add_argument("--discard", action="store_true", help="delete each run's tree afterwards")
+    e3.add_argument("--summary", help="an eval3-<date>.jsonl: print mistake rates per task and arm")
+    e3.set_defaults(fn=cmd_eval3, arm=None)
     su = sub.add_parser("supersede", help="replace a lesson with a corrected one")
     su.add_argument("id")
     su.add_argument("text")

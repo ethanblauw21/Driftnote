@@ -1,0 +1,87 @@
+diff --git a/src/relatehack/mcp_server.py b/src/relatehack/mcp_server.py
+index 90c56b3..64f53ca 100644
+--- a/src/relatehack/mcp_server.py
++++ b/src/relatehack/mcp_server.py
+@@ -117,17 +117,20 @@ def build(srv: Server) -> FastMCP:
+ 
+     @mcp.tool(annotations=READ, description="Rank symbols for a natural-language or identifier query. "
+               "Returns fqn, kind and path:lines; arm is vector (default, best measured)|lexical|fused|graph.")
+-    def find_symbol(query: str, repo: str | None = None, k: int = 10, arm: str = "vector") -> dict:
++    def find_symbol(query: str, repo: str | None = None, k: int = 10, arm: str = "vector",
++                    kind: str | None = None) -> dict:
+         if not query.strip():
+             raise ToolError("query is empty")
+         if not 1 <= k <= 50:
+             raise ToolError("k must be 1..50")
+         if arm not in search.ARMS:
+             raise ToolError(f"arm must be one of {search.ARMS}")
++        if kind not in (None, "function", "method", "class"):
++            raise ToolError("kind must be function, method or class")
+         emb = None if arm == "lexical" else srv.embedder
+         try:
+             with env.store(srv.store) as con:
+-                hits = search.search(con.cursor(), query, embedder=emb, repo=repo, k=k, arm=arm)
++                hits = search.search(con.cursor(), query, embedder=emb, repo=repo, k=k, arm=arm, kind=kind)
+         except env.StoreBusy as e:
+             raise ToolError(str(e)) from e
+         return {"hits": [{"fqn": h.fqn, "kind": h.kind, "cite": h.cite(), "via": h.via} for h in hits]}
+diff --git a/src/relatehack/search.py b/src/relatehack/search.py
+index 990c629..bd846ee 100644
+--- a/src/relatehack/search.py
++++ b/src/relatehack/search.py
+@@ -46,14 +46,15 @@ def _rows(cur, q: str, p: dict) -> list[dict]:
+     return cur.fetchall()
+ 
+ 
+-def vector(cur, embedder: Embedder, query: str, repo: str | None, k: int) -> list[Hit]:
++def vector(cur, embedder: Embedder, query: str, repo: str | None, k: int, kind: str | None = None) -> list[Hit]:
+     check_config(cur, embedder.model_id, embedder.dim)
+     fetch = k if repo is None else k * 20
+     rows = _rows(cur, f"CALL db.index.vector.queryNodes('{VECTOR_INDEX}', $n, $v) YIELD node, score "
+                       # module-level variables are symbols for lessons, not search results (retrieval is frozen)
+                       f"WHERE ($repo IS NULL OR node.repo = $repo) AND node.kind <> 'variable' "
++                      f"AND ($kind IS NULL OR node.kind = $kind) "
+                       f"RETURN {_RETURN}, score LIMIT $k",
+-                 {"n": fetch, "v": embedder.embed_query(query), "repo": repo, "k": k})
++                 {"n": fetch, "v": embedder.embed_query(query), "repo": repo, "k": k, "kind": kind})
+     return [Hit(**r) for r in rows]
+ 
+ 
+@@ -66,15 +67,16 @@ def lexical_query(text: str) -> str:
+     return " ".join(dict.fromkeys(w for w in words if len(w) > 1))
+ 
+ 
+-def lexical(cur, query: str, repo: str | None, k: int) -> list[Hit]:
++def lexical(cur, query: str, repo: str | None, k: int, kind: str | None = None) -> list[Hit]:
+     q = lexical_query(query)
+     if not q:
+         return []
+     rows = _rows(cur, "CALL db.index.fulltext.queryNodes('symbol_lexical', $q) YIELD node, score "
+                       # module-level variables are symbols for lessons, not search results (retrieval is frozen)
+                       f"WHERE ($repo IS NULL OR node.repo = $repo) AND node.kind <> 'variable' "
++                      f"AND ($kind IS NULL OR node.kind = $kind) "
+                       f"RETURN {_RETURN}, score LIMIT $k",
+-                 {"q": q, "repo": repo, "k": k})
++                 {"q": q, "repo": repo, "k": k, "kind": kind})
+     return [Hit(**r) for r in rows]
+ 
+ 
+@@ -111,14 +113,14 @@ def neighbours(cur, seeds: list[str], floor: float = 0.5, limit: int = 50) -> li
+ 
+ 
+ def search(cur, query: str, *, embedder: Embedder | None, repo: str | None = None, k: int = 10,
+-           arm: str = "vector", pool: int = 50, seeds: int = 5) -> list[Hit]:
++           arm: str = "vector", pool: int = 50, seeds: int = 5, kind: str | None = None) -> list[Hit]:
+     if arm not in ARMS:
+         raise ValueError(f"arm must be one of {ARMS}")
+     if arm == "lexical" or embedder is None:
+-        return _ranked(lexical(cur, query, repo, k), "lexical")
++        return _ranked(lexical(cur, query, repo, k, kind), "lexical")
+     if arm == "vector":
+-        return _ranked(vector(cur, embedder, query, repo, k), "vector")
+-    lists = {"vector": vector(cur, embedder, query, repo, pool), "lexical": lexical(cur, query, repo, pool)}
++        return _ranked(vector(cur, embedder, query, repo, k, kind), "vector")
++    lists = {"vector": vector(cur, embedder, query, repo, pool, kind), "lexical": lexical(cur, query, repo, pool, kind)}
+     fused = rrf(lists, pool)
+     if arm == "fused":
+         return fused[:k]

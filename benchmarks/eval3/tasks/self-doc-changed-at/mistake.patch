@@ -1,0 +1,15 @@
+diff --git a/src/relatehack/store/ingest.py b/src/relatehack/store/ingest.py
+index 662def3..f49f700 100644
+--- a/src/relatehack/store/ingest.py
++++ b/src/relatehack/store/ingest.py
+@@ -95,6 +95,10 @@ def ingest(con, ex: Extraction, force: bool = False) -> dict:
+         for i in range(0, len(rows), BATCH):
+             cur.execute(f"UNWIND $rows AS r MERGE (n:Code {{id: r.id}}) {track}SET n:{label}, n += r, n.seen = $snap",
+                         {"rows": rows[i:i + BATCH], "snap": snap, "now": now})
++    # The mistake: compare after `n += r` has already overwritten n.doc, so a changed docstring never moves it.
++    _batched(cur, "UNWIND $rows AS r MATCH (n:Symbol {id: r.id}) SET n.doc_changed_at = CASE "
++                  "WHEN n.doc_changed_at IS NULL OR coalesce(n.doc, '') <> coalesce(r.doc, '') THEN r.now "
++                  "ELSE n.doc_changed_at END", [{**s, "now": now} for s in ex.symbols], snap)
+     con.commit()
+ 
+     _batched(cur, "UNWIND $rows AS r MATCH (a:Repo {id: r.src}), (b:Code {id: r.dst}) "

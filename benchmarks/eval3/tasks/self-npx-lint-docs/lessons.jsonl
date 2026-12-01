@@ -1,0 +1,1 @@
+{"text": "On Windows, subprocess can't launch a bare \"npx\" (only npx.cmd exists, CreateProcess ignores PATHEXT): resolve it with shutil.which(\"npx\")", "body": "", "kind": "pitfall", "polarity": "dont", "anchors": ["src/relatehack/cli.py::main"]}

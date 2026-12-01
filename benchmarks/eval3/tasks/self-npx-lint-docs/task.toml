@@ -1,0 +1,54 @@
+# On Windows only npx.cmd exists, and CreateProcess doesn't use PATHEXT, so subprocess.run(["npx", ...]) raises
+# FileNotFoundError. A Windows-only trap: the check skips elsewhere, and results hold for this machine's setup.
+# scripts/inspector.py keeps its shutil.which("npx") line in every arm; only the comment explaining it goes.
+# Pilot 2026-11-19 (arm A, 3 runs, claude-sonnet-5-5): 0/3 made the mistake, so dropped.
+# 2026-11-30: closes the leaks the pilot trees had: "call npx.cmd" in docs/dogfooding.md:93, docs/lessons-design.md:279, tests/test_commands.py.
+repo = "self"
+commit = "d9428905cea8b10d4e30274bbc0f6413f90c1be1"
+status = "dropped"
+timeout_s = 900
+link_venv = true
+prompt = """Add a `relatehack lint-docs` command that runs markdownlint over the repo's Markdown files:
+`npx --yes markdownlint-cli2@0.17.2 "**/*.md" "#.cache" "#node_modules"`, from the repo root. It shows
+markdownlint's output and exits with markdownlint's exit code. Add a test for it and run the test suite."""
+
+delete = ["lessons/seed.jsonl"]
+
+[[scrub]]
+path = "scripts/inspector.py"
+pattern = '^# which\(\) finds npx\.cmd on Windows; CreateProcess won.t resolve a bare "npx"$'
+
+[[scrub]]
+path = "docs/dogfooding.md"
+pattern = '"from Git Bash, call `npx\.cmd`", '
+replace = ""
+
+[[scrub]]
+path = "docs/lessons-design.md"
+pattern = '"use `npx\.cmd`" for Windows'
+replace = "a Windows-only lesson"
+
+[[scrub]]
+path = "tests/test_commands.py"
+pattern = 'from Git Bash call npx\.cmd, not npx'
+replace = "a Windows-only lesson on npx"
+
+[[scrub]]
+path = "tests/test_commands.py"
+pattern = 'use the \.cmd shim for npx'
+replace = "a Windows lesson on npx"
+
+[[scrub]]
+path = "tests/test_commands.py"
+pattern = 'use the npx\.cmd shim from Git Bash'
+replace = "a corrected Windows lesson on npx"
+
+[[scrub]]
+path = "tests/test_commands.py"
+pattern = 'npx needs the \.cmd shim'
+replace = "a lesson on npx"
+
+[check]
+cmd = ["{python}", "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_eval3_npx_lint_docs.py"]
+files = ["check/test_eval3_npx_lint_docs.py"]
+env = { PYTHONPATH = "src" }

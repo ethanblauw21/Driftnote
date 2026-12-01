@@ -1,0 +1,45 @@
+diff --git a/src/relatehack/extract/__init__.py b/src/relatehack/extract/__init__.py
+index e2fce03..71f0cab 100644
+--- a/src/relatehack/extract/__init__.py
++++ b/src/relatehack/extract/__init__.py
+@@ -436,6 +436,7 @@ def extract_repo(root: Path, repo: str, url: str = "", include: list[str] | None
+                 "id": sid, "repo": repo, "path": f.path, "fqn": f"{f.path}::{s.scope}", "scope": s.scope,
+                 "kind": s.kind, "name": s.name, "name_tokens": name_tokens(s.name),
+                 "scope_tokens": name_tokens(s.scope.split("#")[0]), "body_tokens": body_tokens(s.body), "doc": s.doc,
++                "path_tokens": name_tokens(f.path),
+                 "start_line": s.start_line, "end_line": s.end_line, "body_hash": s.body_hash,
+                 "shape_hash": shape_hash(s.body, s.name),
+             })
+diff --git a/src/relatehack/store/schema.py b/src/relatehack/store/schema.py
+index 0f7e5fe..e06dc8b 100644
+--- a/src/relatehack/store/schema.py
++++ b/src/relatehack/store/schema.py
+@@ -1,5 +1,7 @@
+ """Constraints and indexes. Applied before any MERGE (an index made loads ~30x faster in the trial)."""
+ 
++LEXICAL_FIELDS = ["name_tokens", "scope_tokens", "doc", "body_tokens", "path_tokens"]
++
+ # Every code element carries the :Code super-label, so edges can MATCH endpoints by id without
+ # knowing whether the target is a Symbol, File, External or Unresolved node.
+ DDL = [
+@@ -19,7 +21,8 @@ DDL = [
+     "CREATE INDEX symbol_path IF NOT EXISTS FOR (n:Symbol) ON (n.path)",
+     "CREATE INDEX symbol_body_hash IF NOT EXISTS FOR (n:Symbol) ON (n.body_hash)",
+     # Lexical arm: Relate's analyzer does not split camelCase, so index the pre-split tokens.
+-    "CREATE FULLTEXT INDEX symbol_lexical IF NOT EXISTS FOR (n:Symbol) ON EACH [n.name_tokens, n.scope_tokens, n.doc, n.body_tokens]",
++    "CREATE FULLTEXT INDEX symbol_lexical IF NOT EXISTS FOR (n:Symbol) ON EACH "
++    f"[{', '.join('n.' + f for f in LEXICAL_FIELDS)}]",
+ ]
+ 
+ NODE_LABELS = ("File", "Symbol", "External", "Unresolved")
+@@ -27,5 +30,10 @@ CODE_RELS = ("DEFINES", "OWNS", "CALLS", "IMPORTS", "EXTENDS", "IMPLEMENTS", "RE
+ 
+ 
+ def apply(cur) -> None:
++    # IF NOT EXISTS keeps an existing index as it was: rebuild the lexical index when its fields changed.
++    cur.execute("SHOW FULLTEXT INDEXES")
++    have = {r["name"]: r["properties"] for r in cur.fetchall()}
++    if have.get("symbol_lexical") not in (None, LEXICAL_FIELDS):
++        cur.execute("DROP INDEX symbol_lexical")
+     for stmt in DDL:
+         cur.execute(stmt)

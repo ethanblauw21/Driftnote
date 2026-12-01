@@ -1,0 +1,1 @@
+{"text": "DDL uses IF NOT EXISTS: changing an index's fields (e.g. fulltext) needs a fresh store", "body": "", "kind": "pitfall", "polarity": "dont", "anchors": ["src/relatehack/store/schema.py::DDL", "src/relatehack/store/schema.py::apply"]}

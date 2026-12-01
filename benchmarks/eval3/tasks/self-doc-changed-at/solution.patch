@@ -1,0 +1,15 @@
+diff --git a/src/relatehack/store/ingest.py b/src/relatehack/store/ingest.py
+index 662def3..a6bed3d 100644
+--- a/src/relatehack/store/ingest.py
++++ b/src/relatehack/store/ingest.py
+@@ -92,6 +92,10 @@ def ingest(con, ex: Extraction, force: bool = False) -> dict:
+         track = (f"ON CREATE SET n.{changed} = $now "
+                  f"ON MATCH SET n.{changed} = CASE WHEN n.{hash_prop} IS NULL OR n.{hash_prop} <> r.{hash_prop} "
+                  f"THEN $now ELSE n.{changed} END ") if hash_prop else ""
++        if label == "Symbol":  # the same rule for docstrings: compare before `n += r` overwrites n.doc
++            track += ("ON CREATE SET n.doc_changed_at = $now "
++                      "ON MATCH SET n.doc_changed_at = CASE WHEN coalesce(n.doc, '') <> coalesce(r.doc, '') "
++                      "THEN $now ELSE n.doc_changed_at END ")
+         for i in range(0, len(rows), BATCH):
+             cur.execute(f"UNWIND $rows AS r MERGE (n:Code {{id: r.id}}) {track}SET n:{label}, n += r, n.seen = $snap",
+                         {"rows": rows[i:i + BATCH], "snap": snap, "now": now})

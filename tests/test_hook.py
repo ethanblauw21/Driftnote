@@ -315,6 +315,14 @@ def test_reads_show_only_lessons_on_the_code_read_but_edits_walk(repo):
     assert [r["caller_hops"] for r in log] == [1, 1, 1]
 
 
+def test_edit_hops_zero_shows_only_lessons_on_the_code_edited(repo):
+    root, store, lid, e, tmp = repo  # lid is on Base.fail, 1 hop from Engine.step
+    assert lid not in _run(["claude-code"], _edit_step(root), {**e, "RELATEHACK_EDIT_HOPS": "0"}).stdout
+    assert lid in _run(["claude-code"], _edit_step(root), {**e, "RELATEHACK_EDIT_HOPS": "nonsense"}).stdout
+    log = [json.loads(x) for x in (tmp / "hook.jsonl").read_text().splitlines()]
+    assert [r["max_hops"] for r in log] == [0, 2]
+
+
 def test_log_records_busy_error_and_missing_needle(tmp_path, monkeypatch):
     """Silence must be explainable: hook.jsonl says why nothing was shown."""
     import json as _json

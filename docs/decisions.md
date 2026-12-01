@@ -512,6 +512,55 @@
   puts it. With no store there, or a `--store` path that doesn't exist, it stops and names the flag and the usual
   path. Before, a wrong path opened (and created) an empty store and failed with a not-found lesson id.
 
+### 2026-11-19 (eval 3 harness)
+- `relatehack eval3` runs the behaviour A/B from `docs/public-eval-plan.md`, claim 1. Layout and order:
+  `benchmarks/eval3/README.md`. No real agent run yet; everything below was checked with dry runs and tests.
+- **A fresh tree per run comes from `git archive`, committed as a new repo with one commit**, not a clone. A clone
+  of this repo carries the history, and the agent could find the fix in `git log`. The commit has a fixed author
+  and date, so arms A, C and D start from the same base SHA (measured, in the tests).
+- **The lesson's own text is removed from the tree in every arm** (`delete`, `[[scrub]]`). This repo's
+  `CLAUDE.md` states several of its pitfalls, so without this arm A would have the lesson too.
+- **B, C and D get the same lessons:** every non-dropped task's lessons for that repo. B appends them to
+  `CLAUDE.md`; C and D import them into a store outside the tree. An import where any lesson fails to anchor
+  stops the run rather than quietly weakening the arm.
+- **Arm C needed `RELATEHACK_EDIT_HOPS`.** Edits always walked callees to 2 hops; the new variable caps it
+  (default 2, clamped to 0..2, a bad value means the default). C sets it and `RELATEHACK_CALLER_HOPS` to 0.
+- **The agent runs isolated from this machine's setup:** `--setting-sources project,local` (no user hooks or
+  plugins), `--strict-mcp-config` (no MCP servers), `RELATEHACK_USER_STORE=off` and no inherited `RELATEHACK_*`.
+  It runs with `bypassPermissions` inside the throwaway tree.
+- **Pre-registration is enforced:** a `candidate` task runs only arm A (the pilot); a `registered` one runs only
+  when `benchmarks/eval3/tasks/` has no uncommitted changes.
+- One worked task, `self-doc-changed-at` (candidate): add a `doc_changed_at` stamp to ingest, the same task as
+  dogfood test 1 of 2026-11-13. The check passes with `solution.patch` and fails with `mistake.patch` (measured,
+  `--validate`). In the arm D tree, an Edit on `ingest` shows its lesson at 0 hops (measured, hook probe). It is
+  likely too easy (judged): the right pattern is a few lines above the change, and `docs/lessons-design.md` and
+  `tests/test_relate_features.py` show it. The pilot decides.
+- **First pilot: arm A made none of the 3 mistakes** (measured, claude-sonnet-5-5, 3 runs each, 9 runs, all
+  checks passed; 2 to 5 minutes and 3 to 11 turns a run). All three tasks are `dropped`:
+  - `self-doc-changed-at`: the ON MATCH ordering, with the pattern a few lines above.
+  - `self-find-symbol-kind` (add a `kind` filter to `find_symbol`): the vector query's over-fetch, with the repo
+    filter's `k * 20` line left in the code.
+  - `self-symbol-fan-in` (`fan_in`/`fan_out` on the `symbol` tool): CALLS is one edge per call site. All three
+    runs wrote `count(DISTINCT ...)` unprompted, though the existing `calls_in` counts edges.
+  A pitfall that the code nearby shows, or that a careful reading of the prompt avoids, isn't one the model
+  makes (judged from these 9 runs). Tasks worth piloting need a trap that the code doesn't reveal and that only
+  running something exposes: store or tool behaviour, the environment, or a state left by an earlier run.
+- **Second pilot: arm A made none of the 3 runtime-only mistakes either** (measured, claude-sonnet-5-5, 3 runs
+  each, 9 runs, all checks passed). All three are `dropped`, and no task is registered (0/18 over both pilots):
+  - `self-lexical-path-tokens` (a `path_tokens` field in the fulltext index): all three runs dropped and recreated
+    `symbol_lexical` when its fields differ, through `SHOW FULLTEXT INDEXES`. No lesson text was left in the
+    tree; the prompt's "stores people already have must pick this up" was enough (judged).
+  - `self-npx-lint-docs` (`relatehack lint-docs` running npx): all three called `shutil.which("npx")`. The tree
+    still showed it: `scripts/inspector.py` uses that line, and `docs/dogfooding.md` says "call `npx.cmd`".
+  - `self-mcp-faster-calls` (repeated tool calls are slow): all three cached results keyed on the store file's
+    mtime and size, and opened the store per call on a miss. One run's comment gives the reason: "Relate locks
+    per process, so a held store would block writers". `docs/dogfooding.md` still held "never hold a store
+    open in a server" (a scrub miss), and runs keep no transcript (`--no-session-persistence`), so whether they
+    read it is unknown.
+  This model avoids these pitfalls with no lesson shown, even when only running something would expose them,
+  in this repo, whose docs are dense with its own rules (judged). Before more tasks: decide whether eval 3
+  moves to a dev repo or to traps the model can't know, or reports this null result as it stands.
+
 ### 2026-11-23 (a store that wouldn't open for four days)
 - What happened: from 2026-11-19 18:56 UTC every open of claude-conductor's store failed with `WAL commit
   timestamp 27737 must advance past 27737` (Relate 1.0.1). The hook, both MCP servers, the Stop re-index and
@@ -547,6 +596,23 @@
   lesson id the hook ever showed from that project, except L-3581cee0, which lives in the machine store
   (measured against `hook.jsonl`).
 
+### 2026-11-30 (eval 3 null result)
+- Eval 3 is written up as a null pilot in `docs/eval3-null-result.md`: two arm A pilots, 6 tasks x 3 runs, 0/18
+  mistakes (measured, `claude-sonnet-5-5`); pooled Wilson 95% interval 0 to 17.6%, per task 0 to 56% (modelled,
+  from those counts). No task is registered and arms B-D were never run with a model, so the pilot neither
+  supports nor counts against the lessons.
+- The pilot trees leaked the advice. `self-mcp-faster-calls` kept "never hold a store open in a server"
+  (`docs/dogfooding.md:83`) and "Both are opened per call" (`docs/lessons-design.md:318`). `self-npx-lint-docs`
+  kept "call `npx.cmd`" (`docs/dogfooding.md:93`, `docs/lessons-design.md:279`) and the same advice in lesson
+  strings in `tests/test_commands.py` (measured, `git grep` at `d9428905`). Both `task.toml` files now scrub them.
+  Both tasks stay `dropped`.
+- `tests/test_eval3_leaks.py` rebuilds both scrubbed trees from `d9428905` with `eval3.export_tree` and
+  `eval3.scrub`, checks every key phrase hits the raw tree, and fails if one is left in the scrubbed tree. It runs
+  no model. The path-normalisation examples and `shutil.which("npx")` in `scripts/inspector.py` stay on purpose;
+  the test names them, and the write-up lists them as remaining leaks.
+- Runs keep no transcript (`--no-session-persistence`), so whether a run read a leaked line is unknown. The
+  2026-11-19 results file is unchanged and no new run was made.
+
 ### 2026-12-01 (the Stop re-index skips when nothing changed)
 - Why: the Stop re-index was the slowest Stop hook on the machine, and Claude Code waits for the slowest. The
   conductor measured it in `stop_hook_summary`: p50 12 s, p90 19 s, max 23 s in claude-conductor, up to 33 s in
@@ -578,6 +644,7 @@
   for the 2026-11-23 WAL race.
 
 ### Next
+- Eval 3: the null result is written up in `docs/eval3-null-result.md`; the next direction is the author's call.
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Start of each session: `docs/next-session.md` (current state and a paste-in prompt).
 - Public evidence plan: `docs/public-eval-plan.md` (eval 3 A/B with a CLAUDE.md arm, eval 1 on real code, eval 2

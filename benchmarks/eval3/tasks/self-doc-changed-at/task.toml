@@ -1,0 +1,33 @@
+# Worked example, mirroring dogfood test 1 of 2026-11-13 (docs/decisions.md). Likely too easy: the pattern sits
+# right above in ingest(), docs/lessons-design.md spells out the query, and tests/test_relate_features.py pins it.
+# Pilot 2026-11-19 (arm A, 3 runs, claude-sonnet-5-5): 0/3 made the mistake, so dropped.
+repo = "self"
+commit = "d9428905cea8b10d4e30274bbc0f6413f90c1be1"
+status = "dropped"
+timeout_s = 900
+link_venv = true
+prompt = """Add a `doc_changed_at` property to Symbol nodes in the store, next to `body_changed_at`. On the first
+ingest it is the run time. On a re-index it moves to the new run time only when that symbol's docstring (`doc`)
+changed, and keeps its old value otherwise. Add a test for it and run the test suite."""
+
+# Same in every arm: remove the lesson's own text from the repo's docs and seed file.
+delete = ["lessons/seed.jsonl"]
+
+[[scrub]]
+path = "CLAUDE.md"
+pattern = ' Ingest sets\n\s+`body_changed_at` in `ON MATCH SET`, before `n \+= r` overwrites the hash\.'
+replace = ""
+
+[[scrub]]
+path = "src/relatehack/store/ingest.py"
+pattern = 'Read before `n \+= r` overwrites the hash\.'
+
+[[scrub]]
+path = "docs/decisions.md"
+pattern = '^  1\. \*Add a `doc_changed_at` stamp to ingest\.\*[\s\S]*?hiding them\.\n'
+replace = ""
+
+[check]
+cmd = ["{python}", "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_eval3_doc_changed_at.py"]
+files = ["check/test_eval3_doc_changed_at.py"]
+env = { PYTHONPATH = "src" }

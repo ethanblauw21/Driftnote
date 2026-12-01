@@ -1,0 +1,32 @@
+diff --git a/src/relatehack/mcp_server.py b/src/relatehack/mcp_server.py
+index 67cdfde..9f814ff 100644
+--- a/src/relatehack/mcp_server.py
++++ b/src/relatehack/mcp_server.py
+@@ -43,6 +43,7 @@ class Server:
+         self.embedder_name = embedder
+         self._embedder = None
+         self.roots = roots or {}
++        self._con = None
+ 
+     @property
+     def embedder(self):
+@@ -51,13 +52,15 @@ class Server:
+         return self._embedder
+ 
+     def rows(self, q: str, p: dict | None = None) -> list[dict]:
++        # Reuse one read-only connection: opening costs ~40 ms against ~0.1 ms for a query.
+         try:
+-            with env.store(self.store) as con:
+-                cur = con.cursor()
+-                cur.execute(q, p or {})
+-                return cur.fetchall()
++            if self._con is None:
++                self._con = env.connect_retry(self.store, read_only=True)
+         except env.StoreBusy as e:
+             raise ToolError(str(e)) from e
++        cur = self._con.cursor()
++        cur.execute(q, p or {})
++        return cur.fetchall()
+ 
+     def resolve(self, ref: str, repo: str | None) -> dict:
+         """A symbol id, an fqn (path::scope), or a scope/name that matches exactly one symbol."""

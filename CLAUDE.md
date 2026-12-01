@@ -48,6 +48,7 @@ uv pip install --python .venv -e ".[dev]"
 .venv/Scripts/relatehack eval --store <scratch>.rl --save <name>           # dev repos, 4 arms -> benchmarks/results/
 RELATEHACK_STORE=<scratch>.rl .venv/Scripts/relatehack-mcp                 # stdio MCP server
 .venv/Scripts/relatehack setup-claude                                      # dogfood: index + hook config
+.venv/Scripts/relatehack eval3 --task <id> --validate | --arm D --dry-run  # eval 3; benchmarks/eval3/README.md
 .venv/Scripts/relatehack lessons --store .relatehack/graph.rl              # list lessons
 .venv/Scripts/relatehack lessons <path> --lines 40-55 --store ...          # what the hook would show
 ```

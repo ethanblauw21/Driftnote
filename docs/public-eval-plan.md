@@ -22,6 +22,7 @@ not instead of it.
 ## Four claims, one test each
 
 ### Claim 1: a lesson stops an agent repeating a mistake (eval 3, the headline)
+Status (2026-11-30): two arm A pilots, 0/18 mistakes (measured); no task registered, arms B–D not run. See docs/eval3-null-result.md.
 
 Behaviour A/B with a coding agent run headless (`claude -p`) on public repos.
 

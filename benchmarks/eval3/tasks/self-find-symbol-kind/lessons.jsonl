@@ -1,0 +1,1 @@
+{"text": "A WHERE after db.index.vector.queryNodes filters after the top-k cut: over-fetch when filtering by repo", "body": "", "kind": "fact", "polarity": "do", "anchors": ["src/relatehack/search.py::vector"]}

@@ -1,0 +1,52 @@
+diff --git a/src/relatehack/mcp_server.py b/src/relatehack/mcp_server.py
+index 67cdfde..a0d72a9 100644
+--- a/src/relatehack/mcp_server.py
++++ b/src/relatehack/mcp_server.py
+@@ -5,6 +5,8 @@ an agent can open the code itself. stdout belongs to the protocol; nothing here
+ """
+ 
+ import argparse
++import copy
++import json
+ import os
+ import sys
+ from pathlib import Path
+@@ -43,6 +45,8 @@ class Server:
+         self.embedder_name = embedder
+         self._embedder = None
+         self.roots = roots or {}
++        self._cache: dict[tuple, list[dict]] = {}
++        self._cache_sig: tuple | None = None
+ 
+     @property
+     def embedder(self):
+@@ -51,13 +55,28 @@ class Server:
+         return self._embedder
+ 
+     def rows(self, q: str, p: dict | None = None) -> list[dict]:
++        # Opening costs ~40 ms against ~0.1 ms for a query, so cache results until the store file changes.
++        # The store is still opened per call when the cache misses, never held.
++        try:
++            st = os.stat(self.store)
++            sig = (st.st_mtime_ns, st.st_size)
++        except OSError:
++            sig = None
++        if sig != self._cache_sig:
++            self._cache, self._cache_sig = {}, sig
++        key = (q, json.dumps(p or {}, sort_keys=True, default=str))
++        if sig is not None and key in self._cache:
++            return copy.deepcopy(self._cache[key])
+         try:
+             with env.store(self.store) as con:
+                 cur = con.cursor()
+                 cur.execute(q, p or {})
+-                return cur.fetchall()
++                out = cur.fetchall()
+         except env.StoreBusy as e:
+             raise ToolError(str(e)) from e
++        if sig is not None and len(self._cache) < 1024:
++            self._cache[key] = copy.deepcopy(out)
++        return out
+ 
+     def resolve(self, ref: str, repo: str | None) -> dict:
+         """A symbol id, an fqn (path::scope), or a scope/name that matches exactly one symbol."""

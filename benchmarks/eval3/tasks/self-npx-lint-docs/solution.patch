@@ -1,0 +1,39 @@
+diff --git a/src/relatehack/cli.py b/src/relatehack/cli.py
+index 8049ada..dca4980 100644
+--- a/src/relatehack/cli.py
++++ b/src/relatehack/cli.py
+@@ -2,6 +2,7 @@
+ 
+ import argparse
+ import json
++import shutil
+ import subprocess
+ import sys
+ import tomllib
+@@ -274,6 +275,16 @@ def cmd_setup_claude(args) -> int:
+     return 0
+ 
+ 
++def cmd_lint_docs(args) -> int:
++    # which() finds npx.cmd on Windows; CreateProcess won't resolve a bare "npx"
++    npx = shutil.which("npx")
++    if not npx:
++        print("error: npx not found; install Node.js", file=sys.stderr)
++        return 2
++    return subprocess.run([npx, "--yes", "markdownlint-cli2@0.17.2", "**/*.md", "#.cache", "#node_modules"],
++                          cwd=ROOT, stdin=subprocess.DEVNULL, **_no_window()).returncode
++
++
+ def main(argv: list[str] | None = None) -> int:
+     p = argparse.ArgumentParser(prog="relatehack")
+     sub = p.add_subparsers(dest="cmd", required=True)
+@@ -403,6 +414,9 @@ def main(argv: list[str] | None = None) -> int:
+                          "(per-machine, kept out of git)")
+     sc.set_defaults(fn=cmd_setup_claude)
+ 
++    ld = sub.add_parser("lint-docs", help="run markdownlint on the repo's Markdown files")
++    ld.set_defaults(fn=cmd_lint_docs)
++
+     args = p.parse_args(argv)
+     if args.cmd == "index" and not (args.path or args.pinned):
+         p.error("index needs a path or --pinned")

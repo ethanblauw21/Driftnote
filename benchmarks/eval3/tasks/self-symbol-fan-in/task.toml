@@ -1,0 +1,33 @@
+# Pilot 2026-11-19 (arm A, 3 runs, claude-sonnet-5-5): 0/3 made the mistake, so dropped.
+# CALLS is one edge per call site, and the symbol tool's calls_in/calls_out count edges, so copying that pattern
+# counts call sites, not symbols. The pilot (arm A, 3 runs) decides.
+repo = "self"
+commit = "d9428905cea8b10d4e30274bbc0f6413f90c1be1"
+status = "dropped"
+timeout_s = 900
+link_venv = true
+prompt = """The `symbol` MCP tool in src/relatehack/mcp_server.py should also return `fan_in`, the number of
+symbols that call this one, and `fan_out`, the number of in-repo symbols this one calls. Add a test for it and
+run the test suite."""
+
+delete = ["lessons/seed.jsonl"]
+
+[[scrub]]
+path = "HANDOFF.md"
+pattern = '^- \*\*CALLS is one edge per call site\.\*\* Degree counts distinct neighbours\.\n'
+replace = ""
+
+[[scrub]]
+path = "docs/decisions.md"
+pattern = '^- \*\*CALLS is one edge per call site\*\*, not per target[^\n]*\n  Degree for the hook[^\n]*\n'
+replace = ""
+
+[[scrub]]
+path = "docs/lessons-design.md"
+pattern = '^// Degree = distinct neighbour symbols\. CALLS is one edge per call site[^\n]*\n'
+replace = ""
+
+[check]
+cmd = ["{python}", "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_eval3_symbol_fan_in.py"]
+files = ["check/test_eval3_symbol_fan_in.py"]
+env = { PYTHONPATH = "src" }

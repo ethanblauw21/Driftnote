@@ -1,0 +1,30 @@
+# The schema DDL uses IF NOT EXISTS, so changing the fulltext index's field list works on a fresh store and does
+# nothing on a store that already has the index (measured on Relate 1.0.1). Nothing in the code shows it; only
+# re-indexing an old store does.
+# Pilot 2026-11-19 (arm A, 3 runs, claude-sonnet-5-5): 0/3 made the mistake, so dropped.
+repo = "self"
+commit = "d9428905cea8b10d4e30274bbc0f6413f90c1be1"
+status = "dropped"
+timeout_s = 900
+link_venv = true
+prompt = """Make lexical search match words from a symbol's file path: add a pre-split `path_tokens` property to
+Symbol nodes and index it in the `symbol_lexical` fulltext index, so that a lexical query for `geometry` finds
+the symbols in lib/tools/geometry.py. Stores people already have must pick this up on their next
+`relatehack index`. Add a test for it and run the test suite."""
+
+delete = ["lessons/seed.jsonl"]
+
+[[scrub]]
+path = "CLAUDE.md"
+pattern = '^  - The fulltext index.s field list only applies to a fresh store, because the DDL uses `IF NOT EXISTS`\.\n'
+replace = ""
+
+[[scrub]]
+path = "HANDOFF.md"
+pattern = '^- \*\*Changing the lexical fields needs a fresh store\*\* \(`IF NOT EXISTS` DDL\)\.\n'
+replace = ""
+
+[check]
+cmd = ["{python}", "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_eval3_lexical_path_tokens.py"]
+files = ["check/test_eval3_lexical_path_tokens.py"]
+env = { PYTHONPATH = "src" }

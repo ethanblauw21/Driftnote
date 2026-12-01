@@ -1,0 +1,1 @@
+{"text": "CALLS is one edge per call site: count DISTINCT neighbour symbols for degree, never edges", "body": "Measured on click: Path.convert has 6 CALLS edges to ParamType.fail.", "kind": "fact", "polarity": "do", "anchors": ["src/relatehack/mcp_server.py::build.symbol"]}
