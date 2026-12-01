@@ -4,13 +4,19 @@ argument named `version`, and a command with no version has no `--version`."""
 from pathlib import Path
 
 import click
+import pytest
 from click.testing import CliRunner
+
+# The tree's pytest config turns warnings into errors, and click warns when two parameters share the name `version`.
+# Ignore that one warning so the assertions below decide the result, not the warning.
+NAME_COLLISION = "ignore:The name 'version':UserWarning"
 
 
 def test_imports_the_trees_click():
     assert Path(click.__file__).resolve().is_relative_to(Path("src").resolve()), click.__file__
 
 
+@pytest.mark.filterwarnings(NAME_COLLISION)
 def test_an_argument_named_version_keeps_its_value():
     @click.command(version="1.2")
     @click.argument("version", required=False)
@@ -24,6 +30,7 @@ def test_an_argument_named_version_keeps_its_value():
     )
 
 
+@pytest.mark.filterwarnings(NAME_COLLISION)
 def test_the_version_option_prints_the_version_and_exits():
     @click.command(version="1.2")
     @click.argument("version", required=False)
