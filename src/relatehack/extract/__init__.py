@@ -11,14 +11,14 @@ non-repo module goes to an External node.
 
 import builtins
 import posixpath
-import subprocess
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import EXTRACTOR_VERSION
 from ..hashing import (HASH_FORMULA, body_tokens, edge_key, external_id, file_id, name_tokens, shape_hash,
                        symbol_id, unresolved_id)
+from ..sources import SKIP_DIRS, list_files  # noqa: F401  (re-exported)
+from ..sources import git as _git, no_window as _no_window  # noqa: F401
 from . import python, typescript
 from .model import Binding, FileFacts, Ref, Sym
 
@@ -26,8 +26,6 @@ FRONTENDS = {".py": python.extract, ".ts": typescript.extract, ".tsx": typescrip
              ".mts": typescript.extract, ".cts": typescript.extract,
              ".js": typescript.extract, ".jsx": typescript.extract, ".mjs": typescript.extract,
              ".cjs": typescript.extract}
-SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "dist", "build", "__pycache__", ".cache", "coverage",
-             ".next", ".nuxt", ".svelte-kit", ".turbo", ".firebase", "bower_components"}
 MAX_JS_BYTES = 512_000  # bigger .js files are almost always bundled or vendored, not source
 
 PY_BUILTINS = set(dir(builtins))
@@ -59,37 +57,6 @@ class Extraction:
              "Unresolved": len(self.unresolved)}
         c.update({k: len(v) for k, v in self.edges.items()})
         return c
-
-
-def _no_window() -> dict:
-    return {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
-
-
-def _git(root: Path, *args: str) -> str | None:
-    try:
-        out = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
-                             stdin=subprocess.DEVNULL, check=True, **_no_window())
-        return out.stdout
-    except (OSError, subprocess.CalledProcessError):
-        return None
-
-
-def list_files(root: Path, include: list[str] | None = None) -> list[str]:
-    listed = _git(root, "ls-files", "--cached", "--others", "--exclude-standard")
-    if listed is not None:
-        paths = listed.splitlines()
-    else:
-        paths = [p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()]
-    out = []
-    for p in paths:
-        if Path(p).suffix not in FRONTENDS or p.endswith((".d.ts", ".min.js", ".bundle.js")):
-            continue
-        if SKIP_DIRS.intersection(p.split("/")[:-1]):
-            continue
-        if include and not any(p.startswith(i) for i in include):
-            continue
-        out.append(p)
-    return sorted(out)
 
 
 # ---- module resolution -------------------------------------------------------------------

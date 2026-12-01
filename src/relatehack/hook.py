@@ -431,17 +431,30 @@ def claude_code(stdin: str) -> str:
 
 
 def reindex_hook(cfg: Config, payload: dict) -> str:
-    """The Stop hook: re-index, and tell the user (once per session) when the store won't open.
+    """The Stop hook: re-index, and tell the user (once per session) when the store won't open. Every outcome
+    goes to the hook log with its ms, so slow stops can be measured.
     -> stdout for Claude Code ('' for nothing to say)."""
-    from . import env
     t0 = time.perf_counter()
-    try:
-        result = reindex(cfg, cwd=payload.get("cwd"))
-    except env.StoreBroken as e:
+
+    def log(outcome: str, **extra) -> None:
         if cfg.log:
             _log(cfg.log, {"at": time.time(), "session": payload.get("session_id"), "mode": "reindex",
-                           "outcome": "broken", "shown": [], "error": _err(e),
-                           "ms": round((time.perf_counter() - t0) * 1000, 1)})
+                           "outcome": outcome, "shown": [], "ms": round((time.perf_counter() - t0) * 1000, 1),
+                           **extra})
+
+    try:
+        result = reindex(cfg, cwd=payload.get("cwd"))
+    except Exception as e:
+        from . import env  # only now: importing it loads Relate, which the unchanged path never needs
+        if isinstance(e, env.StoreBusy):
+            log("busy")
+            print(json.dumps({"skipped": str(e)}), file=sys.stderr)
+            return ""
+        if not isinstance(e, env.StoreBroken):
+            log("error", error=_err(e))
+            print(f"relatehack-hook: {type(e).__name__}: {e}", file=sys.stderr)  # never block the stop
+            return ""
+        log("broken", error=_err(e))
         seen_at = _seen_path(cfg, payload.get("session_id"))
         seen = _seen_load(seen_at)
         key = "broken-stop:" + e.path
@@ -449,20 +462,96 @@ def reindex_hook(cfg: Config, payload: dict) -> str:
             return ""
         _mark_seen(seen_at, seen, {key})
         return json.dumps({"systemMessage": _system_message(e.path, e.cause)})
+    outcome = ("unchanged" if result.get("unchanged") else "refused" if "skipped" in result
+               else "indexed" if result.get("invariants") == "ok" else "invariants")
+    log(outcome, **{k: result[k] for k in ("seconds", "files") if k in result})
     print(json.dumps(result), file=sys.stderr)
     return ""
 
 
+RACY_NS = 2_000_000_000  # a file whose mtime is this close to its stat may change again within the same tick
+
+
+def _fingerprint_path(store: str, repo: str, root: Path) -> Path:
+    key = hashlib.sha1(f"{repo}|{root}".encode()).hexdigest()[:12]
+    return Path(store).parent / "reindex" / f"{Path(store).name}.{key}.json"
+
+
+def _sources_digest(repo: str, root: Path, store: str, hashed: frozenset[str]) -> tuple[str | None, int, list[str]]:
+    """(digest, file count, racy paths) over what a re-index reads: every source file's path, size and mtime,
+    the content of the `hashed` paths, HEAD, the extractor version, and the store file's identity (so a deleted
+    and recreated store isn't trusted). Racy paths changed within RACY_NS of now, so a later edit in the same
+    mtime tick could keep size and mtime; the fingerprint lists them and the next check hashes their content,
+    as git does for its index. The digest is None when the store doesn't exist."""
+    from . import EXTRACTOR_VERSION
+    from .hashing import HASH_FORMULA
+    from .sources import head as git_head, list_files
+    now = time.time_ns()
+    try:
+        st = os.stat(store)
+    except OSError:
+        st = None
+    h = hashlib.sha256()
+    head = git_head(root)
+    store_id = [st.st_ino, getattr(st, "st_birthtime_ns", 0)] if st else None
+    h.update(json.dumps([EXTRACTOR_VERSION, HASH_FORMULA, repo, str(root), head, store_id]).encode())
+    paths, racy = list_files(root), []
+    for p in paths:
+        try:
+            fs = (root / p).stat()
+            entry = [p, fs.st_size, fs.st_mtime_ns]
+            if fs.st_mtime_ns > now - RACY_NS:
+                racy.append(p)
+            if p in hashed:
+                entry.append(hashlib.sha256((root / p).read_bytes()).hexdigest())
+        except OSError:
+            entry = [p, None]
+        h.update(json.dumps(entry).encode())
+    return (h.hexdigest() if st else None), len(paths), racy
+
+
+def _fingerprint_read(path: Path) -> dict:
+    try:
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        return rec if isinstance(rec, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _fingerprint_write(path: Path, rec: dict) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(rec), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass  # no fingerprint only means the next stop re-indexes
+
+
 def reindex(cfg: Config, cwd: str | None = None) -> dict:
     """Re-extract and load the repo without embeddings: new code becomes anchorable and drift becomes
-    visible. Meant for an end-of-turn hook (Claude Code `Stop`); a held lock means skip, not wait."""
+    visible. Meant for an end-of-turn hook (Claude Code `Stop`); a held lock means skip, not wait.
+
+    When no source file changed since the last successful re-index of this repo into this store (same paths,
+    sizes and mtimes, same HEAD, same store file), it returns {"unchanged": True} without opening the store
+    or loading the parsers. The fingerprint is written only after an ingest that passed its invariants."""
+    root = Path(cfg.root or _git_root(Path(cwd or os.getcwd())) or cwd or os.getcwd()).resolve()  # str or Path
+    repo = cfg.repo or root.name
+    fp_at = _fingerprint_path(cfg.store, repo, root)
+    last = _fingerprint_read(fp_at)
+    hashed = frozenset(last.get("racy") or [])
+    # Taken before the extract, so an edit made while it runs shows as a change next time.
+    digest, nfiles, racy = _sources_digest(repo, root, cfg.store, hashed)
+    if digest is not None and last.get("digest") == digest:
+        return {"repo": repo, "unchanged": True, "files": nfiles}
+    if digest is not None and set(racy) != hashed:  # the digest to save must hash the files racy now
+        digest, nfiles, racy = _sources_digest(repo, root, cfg.store, frozenset(racy))
+
     from . import env
     from .extract import extract_repo
     from .store import invariants
     from .store.ingest import BrokenAnchoredFiles, ingest
 
-    root = Path(cfg.root or _git_root(Path(cwd or os.getcwd())) or cwd or os.getcwd()).resolve()  # str or Path
-    repo = cfg.repo or root.name
     with env.store(cfg.store, write=True, wait=2.0) as con:
         ex = extract_repo(root, repo)
         try:
@@ -470,6 +559,9 @@ def reindex(cfg: Config, cwd: str | None = None) -> dict:
         except BrokenAnchoredFiles as e:  # store untouched; the next turn's re-index will try again
             return {"repo": repo, "skipped": str(e), "broken": e.paths}
         fails = invariants.check(con, ex)
+    if not fails and digest is not None:  # None: this run's open created the store; next stop fingerprints it
+        _fingerprint_write(fp_at, {"digest": digest, "racy": racy, "repo": repo, "root": str(root),
+                                   "files": nfiles, "at": time.time()})
     return {"repo": repo, "seconds": stats["seconds"], "invariants": fails or "ok"}
 
 

@@ -547,6 +547,36 @@
   lesson id the hook ever showed from that project, except L-3581cee0, which lives in the machine store
   (measured against `hook.jsonl`).
 
+### 2026-12-01 (the Stop re-index skips when nothing changed)
+- Why: the Stop re-index was the slowest Stop hook on the machine, and Claude Code waits for the slowest. The
+  conductor measured it in `stop_hook_summary`: p50 12 s, p90 19 s, max 23 s in claude-conductor, up to 33 s in
+  another project, 56 s once (measured). It re-extracted and re-ingested the whole repo every turn, even when no
+  file had changed.
+- Now `hook.reindex` first takes a fingerprint of what a re-index would read: the `list_files` set (moved to
+  `sources.py`, which imports no parser, so this path skips tree-sitter's ~160 ms import, measured), each file's
+  path, size and mtime, HEAD (read from the `.git` files, because a `git rev-parse` costs 150-400 ms here,
+  measured), the extractor version and the store file's inode and birth time (a deleted and recreated store
+  doesn't match; a Relate write keeps the inode, measured). It matches the last saved one: return
+  `{"unchanged": true}` without opening the store. It doesn't match: the full re-index, as before.
+- The fingerprint goes in `<store dir>/reindex/<store>.<hash of repo and root>.json`, written only after an
+  ingest that passed its invariants. A `BrokenAnchoredFiles` refusal, an exception or an invariant failure
+  leaves the old one, which no longer matches, so the next stop retries.
+- Racy files, as in git's index: a file whose mtime is within 2 s of the stat could change again within the same
+  mtime tick without its size or mtime moving. The fingerprint lists those files and hashes their content, and
+  the next check hashes them too. Not trusting them at all would have cost a second full re-index after most
+  edit turns (judged).
+- The stats are taken before the extract, so an edit made while it runs shows as a change next time.
+- Every Stop outcome is logged to `hook.jsonl` with its ms: `unchanged`, `indexed`, `refused`, `invariants`,
+  `busy`, `broken`, `error`. Before, only `broken` was. A held lock is still a skip after the 2 s wait
+  (`busy`), and an unchanged repo doesn't need the lock at all.
+- Measured on claude-conductor (82 source files), `python -m relatehack.hook reindex` against a scratch copy of
+  its store, on a loaded machine: before, 11.4-21.0 s wall over 6 runs (ingest 7.6-14.1 s). After, the first
+  run is the full re-index (15.0 s); then 5 unchanged runs took 0.53-0.93 s wall, 168-475 ms of it inside the
+  hook. A bare `python -c pass` took 0.31-0.61 s at the time, so the rest is interpreter start-up.
+- Trade-off (judged): a store that breaks after a good re-index is no longer reported by the Stop hook while
+  nothing changes; the PreToolUse hook still reports it once per session. Fewer writes also means fewer chances
+  for the 2026-11-23 WAL race.
+
 ### Next
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Start of each session: `docs/next-session.md` (current state and a paste-in prompt).
