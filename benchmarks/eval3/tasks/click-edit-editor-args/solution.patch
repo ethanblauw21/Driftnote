@@ -1,0 +1,17 @@
+diff --git a/src/click/_termui_impl.py b/src/click/_termui_impl.py
+index 44391da..ac24af9 100644
+--- a/src/click/_termui_impl.py
++++ b/src/click/_termui_impl.py
+@@ -716,9 +716,11 @@ class Editor:
+             environ = os.environ.copy()
+             environ.update(self.env)
+
++        editor_args = [editor] if os.path.isfile(editor) else shlex.split(editor)
++
+         try:
+             c = subprocess.Popen(
+-                args=shlex.split(editor) + list(filenames),
++                args=editor_args + list(filenames),
+                 env=environ,
+             )
+             exit_code = c.wait()

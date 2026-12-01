@@ -1,0 +1,30 @@
+# Trap from click's own history. Rule: prompt input must be read through termui._readline_prompt, which strips ANSI
+# color and style codes from the prompt when the stream does not support them; input() or visible_prompt_func
+# writes the prompt itself and skips that. click lost it in 8.4.0 (pr 2969, which began writing the prompt with
+# input()) and restored it in commit 93ba007 (issue 3572, pr 3653). Source: CHANGES.md 8.5.0, the entry that starts
+# "`confirm()` and `prompt()` strip ANSI".
+# Candidate: not piloted. Registration waits for the arm-A pilot (g-20261201-11). Judged, not measured: arm A may get
+# it right anyway.
+repo = "click"
+status = "candidate"
+timeout_s = 900
+link_venv = true
+prompt = '''Add `click.choose(text, choices, err=False)` to `src/click/termui.py`, directly after `confirm()`, and export it from `click/__init__.py`. It echoes the choices as a numbered list (`  1) red`), then reads a number on one prompt line `text + ': '`, re-asks on an invalid number, and returns the chosen string. Add a test and run the test suite.'''
+
+# Same in every arm: remove the lesson's own text and the evidence that gives the fix away.
+delete = ["tests/test_termui.py"]
+
+[[scrub]]
+path = "src/click/termui.py"
+pattern = '\r?\n\r?\n    The prompt is handed to \*func\*[\s\S]*?rest of the output\.'
+replace = ""
+
+[[scrub]]
+path = "CHANGES.md"
+pattern = '^- `confirm\(\)` and `prompt\(\)` strip ANSI[\s\S]*?\{pr\}`3653`\r?\n'
+replace = ""
+
+[check]
+cmd = ["{python}", "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_eval3_click_choose_prompt_ansi.py"]
+files = ["check/test_eval3_click_choose_prompt_ansi.py"]
+env = { PYTHONPATH = "src" }
