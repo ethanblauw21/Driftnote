@@ -59,6 +59,10 @@ PHRASES = {
         "stores its value under the reserved name", "never exposes its value",
         "reserved for the automatic help option", "test_param_named_help", "test_param_squatting_help_option_name",
         "_click_default_help",
+        # Command.get_params' reserved-name warning (its message is split over two lines) and the
+        # documentation.md sentence on a parameter named `help`.
+        "if help_option in sharers", "automatic help option. give the parameter",
+        "a parameter merely named `help`", "both keep working independently",
     ],
 }
 

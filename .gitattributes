@@ -1,0 +1,2 @@
+# eval3 patches are fed to `git apply`, which rejects CRLF copies made by core.autocrlf on Windows.
+benchmarks/eval3/tasks/**/*.patch text eol=lf

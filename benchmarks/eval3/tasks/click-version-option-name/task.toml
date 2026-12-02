@@ -38,6 +38,20 @@ path = "src/click/core.py"
 pattern = '^# Reserved storage name of the automatic help option\.[\s\S]*?expected to claim it\.\r?\n'
 replace = ""
 
+# The warning branch in Command.get_params for a parameter that takes the help option's reserved name. Its message
+# ("is reserved for the" / "automatic help option") is split over two lines, so a per-line grep missed it. Without
+# the branch, the argument-collision warning below it still covers `@click.argument("version")`.
+[[scrub]]
+path = "src/click/core.py"
+pattern = '^                if help_option in sharers:\r?\n[\s\S]*?different name\."\r?\n *\),\r?\n *stacklevel=3,\r?\n *\)\r?\n                elif any\('
+replace = "                if any("
+
+# docs/documentation.md: the sentence saying a parameter named `help` and the help option both keep working.
+[[scrub]]
+path = "docs/documentation.md"
+pattern = ' A parameter merely named `help`, like `click\.argument\("help"\)`, does not disable it: both keep working independently\.'
+replace = ""
+
 # 8.5.0: the entry for the reserved help option name.
 [[scrub]]
 path = "CHANGES.md"
