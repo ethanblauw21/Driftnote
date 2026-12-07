@@ -74,7 +74,7 @@ The first search downloads the embedding model (about 640 MB).
 relatehack search "pick the best text encoding" --store store/demo.rl --repo click
 ```
 
-To build that index yourself (about 2 minutes on a CPU):
+To build that index yourself (2 to 4 minutes on a CPU):
 
 ```
 relatehack index --pinned click --store scratch.rl
