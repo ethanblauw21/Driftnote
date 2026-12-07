@@ -30,6 +30,7 @@ import io
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -344,6 +345,12 @@ def _tasks_clean() -> tuple[str, bool]:
     return sha, not dirty
 
 
+def new_run_dir(work: Path) -> Path:
+    """Where one run goes. The name is random because the agent sees its cwd: a task id there names the pitfall.
+    The results record (`task`, `arm`, `run`, `run_dir`) ties the directory back to its task."""
+    return work / secrets.token_hex(8)
+
+
 def run_one(task: Task, arm: str, n: int, tasks: list[Task], model: str, work: Path = WORK,
             dry_run: bool = False, exe: str | None = None, keep: bool = True) -> dict:
     if arm not in ARMS:
@@ -357,7 +364,7 @@ def run_one(task: Task, arm: str, n: int, tasks: list[Task], model: str, work: P
         sha, clean = _tasks_clean()
         if task.status == "registered" and not clean:
             raise TaskError("benchmarks/eval3/tasks has uncommitted changes: commit before a registered run")
-    run_dir = work / f"{task.id}-{arm}-{n}-{time.strftime('%Y%m%d-%H%M%S')}"
+    run_dir = new_run_dir(work)
     lessons = repo_lessons(task, tasks)
     info = materialise(task, arm, run_dir, lessons)
     clone = run_dir / "repo"
@@ -388,7 +395,7 @@ def validate(task: Task, work: Path = WORK) -> dict:
         if not patch.is_file():
             out[name] = "missing" if want else "none"
             continue
-        run_dir = work / f"{task.id}-validate-{name.split('.')[0]}-{time.strftime('%Y%m%d-%H%M%S')}"
+        run_dir = new_run_dir(work)
         materialise(task, "A", run_dir, [])
         clone = run_dir / "repo"
         _git(clone, "apply", "--whitespace=nowarn", str(patch.resolve()))

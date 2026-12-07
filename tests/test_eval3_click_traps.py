@@ -16,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from eval3_click_words import TASK_IDS, never_words
 
 from relatehack import env, lessons
 from relatehack import eval3 as E3
@@ -23,7 +24,6 @@ from relatehack.extract import _no_window
 
 PIN = "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1"
 CLICK = E3.CACHE / "click"
-TASK_IDS = ["click-choose-prompt-ansi", "click-edit-editor-args", "click-version-option-name"]
 
 
 def _has_pin() -> bool:
@@ -77,11 +77,6 @@ EXEMPT = {
          "expected to_info_dict data for the help option: test data, not advice"),
     ],
 }
-
-# Words the prompt must not use (lower-case): they name the pitfall. The editor prompt also avoids the two words
-# the lesson is about; the version prompt has to say "argument" and "flag" to describe the feature.
-PROMPT_NEVER = ["ansi", "strip", "escape", "reserved", "clobber", "storage name"]
-PROMPT_NEVER_EXTRA = {"click-edit-editor-args": ["argument", "flag"]}
 
 SKIP_DIRS = {".git", ".venv", ".claude"}  # .venv is a junction into the shared venv: never walk into it
 
@@ -137,7 +132,7 @@ def test_task_file(tid):
     assert task.repo == "click"
     assert task.commit == PIN
     prompt = task.prompt.lower()
-    for word in PROMPT_NEVER + PROMPT_NEVER_EXTRA.get(tid, []):
+    for word in never_words(tid):
         assert word not in prompt, f"{tid}: the prompt names the pitfall ({word!r})"
     header = (task.dir / "task.toml").read_text(encoding="utf-8")
     assert "g-20261201-11" in header and "not piloted" in header.lower()
