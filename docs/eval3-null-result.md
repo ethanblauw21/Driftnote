@@ -50,6 +50,13 @@ trap. A pitfall that the code nearby shows, or that a careful reading of the pro
 makes (judged from the first 9 runs). The second pilot's three traps needed running something, and the model
 still avoided them (judged from 9 more runs).
 
+## Update, 2026-12-07: the click pilot is null too
+
+Option 1 at the end of this note was tried: three traps from click's history, 3 arm A runs each, **0/9 mistakes
+(measured)**, Wilson 95% 0 to 30% (modelled). Together with the 18 runs above, 0/27 (measured), 0 to 12.5% (modelled).
+Again no lesson was shown to a model, so this is not evidence that lessons fail or that they work. Details:
+`docs/eval3-click-pilot.md`.
+
 ## Caveats
 
 **(a) The trees leaked before this fix.** The scrub rules removed the lesson's own text, but missed some of it

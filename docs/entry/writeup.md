@@ -1,6 +1,6 @@
 # Write-up (draft for Devpost)
 
-Paste everything below the line into Devpost. First choose one version of the eval 3 section and delete the other.
+Paste everything below the line into Devpost.
 Title: the final name. Tagline: "Notes a coding agent leaves on your code, that know when the code has changed."
 
 ---
@@ -66,27 +66,14 @@ on small fixtures.
 
 ## Does a lesson prevent a mistake?
 
-<!-- eval3:start -->
-<!-- eval3:null:start  Use this version if the click pilot finds nothing or isn't run. -->
-We don't know yet. We ran a coding agent (`claude-sonnet-5-5`) on six tasks with a known trap, three times each, with
-no lessons, to see which traps catch it. None did: 0 mistakes in 18 runs (measured; 95% interval 0 to 17.6%,
-modelled). With no mistakes to prevent, there was nothing for a lesson to improve, so we stopped before testing
-lessons at all.
+We don't know yet. We gave a coding agent (`claude-sonnet-5-5`) nine tasks with a known trap, six on this repo and three
+on click, and ran each three times with no lessons, to see which traps catch it. None did: 0 mistakes in 27 runs, 18 on
+this repo and 9 on click (measured; 95% interval 0 to 12.5%, modelled). With no mistake to prevent, we stopped before
+showing the agent any lesson, so this is evidence neither for nor against lessons.
 
-The result neither supports nor counts against them. We also found that some task folders still contained the advice
-we meant to hide. Full account: `docs/eval3-null-result.md`.
-<!-- eval3:null:end -->
-
-<!-- eval3:positive:start  Use this version only if the comparison has run and supports it. Fill every ____ from the results file. -->
-In a small test, yes. We took ____ tasks on click, each with a known trap, and ran a coding agent (model ____) ____
-times per task. Without lessons it made the mistake in ____ of ____ runs; with the hook, in ____ of ____ (measured;
-95% intervals ____ and ____, modelled). Results: `benchmarks/results/____`.
-
-The tasks were chosen because a pilot without lessons showed that the trap catches the agent: ____ were tried and
-____ kept. An earlier pilot of six tasks was dropped because the agent made no mistakes
-(`docs/eval3-null-result.md`). We did not compare the hook with pasting the same lessons into a notes file.
-<!-- eval3:positive:end -->
-<!-- eval3:end -->
+The runs were not fully isolated. They shared a Python environment (`.venv`), and one click run changed it for the runs
+after it. Some of this repo's task folders also still contained the advice we meant to hide. Full account:
+`docs/eval3-null-result.md` and `docs/eval3-click-pilot.md`.
 
 ## Third-party tools
 

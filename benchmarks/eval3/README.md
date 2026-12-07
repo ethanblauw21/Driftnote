@@ -36,7 +36,13 @@ relatehack eval3 --summary benchmarks/results/eval3-<date>.jsonl
 ```
 
 Each run appends one line to `benchmarks/results/eval3-<date>.jsonl`, with the model, the Claude Code version, the
-git SHA, the base commit, the lessons the hook showed, and the check's result. Trees go to `.cache/eval3/`
-(`--discard` deletes them).
+git SHA, the base commit, the lessons the hook showed, and the check's result. Home-folder paths
+are recorded as `~`.
+
+A run happens in `%PUBLIC%\runs` (`/var/tmp/runs` elsewhere), outside this repo, so an agent going up from its working
+folder doesn't meet the tasks. Its finished tree then moves to `.cache/eval3/` (`--discard` deletes it instead), so the
+next agent doesn't meet it either; a run refuses to start while the folder holds another tree. Run one at a time. Trees
+get random names so the agent's working directory doesn't name the task; the line's
+`run_dir` says which is which.
 
 Real runs use your Claude usage: about 8 tasks x 4 arms x 5 runs = 160 runs (modelled).

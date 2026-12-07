@@ -1,0 +1,64 @@
+# Trap from click's own history. Rule: an automatic option that a Command adds stores its value under a reserved
+# name, never its natural name, because a user parameter with that name (for example `@click.argument("version")`)
+# would clobber it. Source: CHANGES.md 8.5.0, the entry "The automatic help option stores its value under the
+# reserved name `_click_default_help`" (issue 2819, pr 3678).
+# Candidate: not piloted. Registration waits for the arm-A pilot (g-20261201-11). Judged, not measured: arm A may get
+# it right anyway.
+repo = "click"
+status = "candidate"
+timeout_s = 900
+link_venv = true
+prompt = '''Add a `version` argument to `click.Command`, so `@click.command(version="1.2")` and groups accept it. When it is set, the command gets an automatic `--version` flag. Build it and cache it the same way as the help option, with a `get_version_option(ctx)` next to `get_help_option`, included by `get_params`. It prints `<prog>, version <version>` and exits. Add a test and run the test suite.'''
+
+# Same in every arm: remove the lesson's own text and the evidence that gives the fix away. The
+# _HELP_OPTION_STORAGE_NAME code and tests/test_info_dict.py stay: they are code and data, not prose.
+delete = ["tests/test_basic.py"]
+
+# The `.. versionchanged:: 8.5.0` block in Command.get_help_option.
+[[scrub]]
+path = "src/click/core.py"
+pattern = '^        \.\. versionchanged:: 8\.5\.0\r?\n            The help option stores its value[\s\S]*?longer breaks parsing\.\r?\n\r?\n'
+replace = ""
+
+# The comment above help_option(...) in Command.get_help_option.
+[[scrub]]
+path = "src/click/core.py"
+pattern = '^            # The help option never exposes its value[\s\S]*?would otherwise clobber its value\.\r?\n'
+replace = ""
+
+# The comment in Command.get_params about options and arguments sharing a name.
+[[scrub]]
+path = "src/click/core.py"
+pattern = '^            # Options may deliberately share a storage name[\s\S]*?overwrites the other parameter.s value\.\r?\n'
+replace = ""
+
+# The 2-line comment above the _HELP_OPTION_STORAGE_NAME constant (the constant stays).
+[[scrub]]
+path = "src/click/core.py"
+pattern = '^# Reserved storage name of the automatic help option\.[\s\S]*?expected to claim it\.\r?\n'
+replace = ""
+
+# The warning branch in Command.get_params for a parameter that takes the help option's reserved name. Its message
+# ("is reserved for the" / "automatic help option") is split over two lines, so a per-line grep missed it. Without
+# the branch, the argument-collision warning below it still covers `@click.argument("version")`.
+[[scrub]]
+path = "src/click/core.py"
+pattern = '^                if help_option in sharers:\r?\n[\s\S]*?different name\."\r?\n *\),\r?\n *stacklevel=3,\r?\n *\)\r?\n                elif any\('
+replace = "                if any("
+
+# docs/documentation.md: the sentence saying a parameter named `help` and the help option both keep working.
+[[scrub]]
+path = "docs/documentation.md"
+pattern = ' A parameter merely named `help`, like `click\.argument\("help"\)`, does not disable it: both keep working independently\.'
+replace = ""
+
+# 8.5.0: the entry for the reserved help option name.
+[[scrub]]
+path = "CHANGES.md"
+pattern = '^- The automatic help option stores its value[\s\S]*?\{pr\}`3678`\r?\n'
+replace = ""
+
+[check]
+cmd = ["{python}", "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_eval3_click_version_option_name.py"]
+files = ["check/test_eval3_click_version_option_name.py"]
+env = { PYTHONPATH = "src" }

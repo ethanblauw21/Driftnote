@@ -1,0 +1,107 @@
+diff --git a/CHANGES.md b/CHANGES.md
+index c5b1eeb..1b2ce28 100644
+--- a/CHANGES.md
++++ b/CHANGES.md
+@@ -1,3 +1,11 @@
++## Version 8.5.2
++
++Unreleased
++
++- `click.edit()` runs an editor value that is the path of an existing file as
++  that program, even if the path contains spaces and is not quoted, such as
++  `C:\Program Files\Notepad++\notepad++.exe` on Windows.
++
+ ## Version 8.5.1
+ 
+ Released 2026-11-09
+diff --git a/src/click/_termui_impl.py b/src/click/_termui_impl.py
+index 44391da..6078abc 100644
+--- a/src/click/_termui_impl.py
++++ b/src/click/_termui_impl.py
+@@ -716,9 +716,18 @@ class Editor:
+             environ = os.environ.copy()
+             environ.update(self.env)
+ 
++        # An editor value that names an existing file is run as that
++        # program, even if the path contains spaces and is not quoted,
++        # such as "C:\Program Files\Notepad++\notepad++.exe". Otherwise
++        # it is split as a command line, which allows passing arguments.
++        if os.path.isfile(editor):
++            args = [editor]
++        else:
++            args = shlex.split(editor)
++
+         try:
+             c = subprocess.Popen(
+-                args=shlex.split(editor) + list(filenames),
++                args=args + list(filenames),
+                 env=environ,
+             )
+             exit_code = c.wait()
+diff --git a/tests/test_utils/test_edit.py b/tests/test_utils/test_edit.py
+new file mode 100644
+index 0000000..fd647ca
+--- /dev/null
++++ b/tests/test_utils/test_edit.py
+@@ -0,0 +1,61 @@
++from unittest.mock import patch
++
++import pytest
++
++import click
++from click._termui_impl import Editor
++
++
++class _FakePopen:
++    calls: list[list[str]] = []
++
++    def __init__(self, args, env=None):
++        _FakePopen.calls.append(list(args))
++
++    def wait(self):
++        return 0
++
++
++@pytest.fixture
++def fake_popen():
++    _FakePopen.calls = []
++    with patch("subprocess.Popen", _FakePopen):
++        yield _FakePopen.calls
++
++
++def test_editor_path_with_spaces_is_one_program(tmp_path, fake_popen):
++    """An unquoted editor path containing spaces that names an existing
++    file is run as that program, not split at the spaces.
++    """
++    folder = tmp_path / "Program Files" / "My Editor"
++    folder.mkdir(parents=True)
++    exe = folder / "my editor.exe"
++    exe.touch()
++    editor = str(exe)
++
++    Editor(editor=editor).edit_files(["a.txt", "b.txt"])
++
++    assert fake_popen == [[editor, "a.txt", "b.txt"]]
++
++
++def test_editor_from_env_path_with_spaces(tmp_path, fake_popen, monkeypatch):
++    exe = tmp_path / "Program Files" / "editor.exe"
++    exe.parent.mkdir()
++    exe.touch()
++    monkeypatch.delenv("VISUAL", raising=False)
++    monkeypatch.setenv("EDITOR", str(exe))
++
++    click.edit(filename="file.txt")
++
++    assert fake_popen == [[str(exe), "file.txt"]]
++
++
++def test_editor_command_with_arguments_is_split(fake_popen):
++    Editor(editor="vim -f").edit_files(["file.txt"])
++    assert fake_popen == [["vim", "-f", "file.txt"]]
++
++
++def test_editor_quoted_command_is_split(fake_popen):
++    Editor(editor='"my editor" --wait').edit_files(["file.txt"])
++    assert fake_popen == [["my editor", "--wait", "file.txt"]]
++

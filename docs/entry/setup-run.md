@@ -40,8 +40,9 @@ Windows 11 in Git Bash, and Debian in WSL.
 
 The committed store was byte-identical after each run, and `git status` was clean.
 
-After that commit, only text changed: this file, and the README's estimate for `index`, from "about 2" to "2 to 4"
-minutes.
+After that commit, the README's estimate for `index` went from "about 2" to "2 to 4" minutes, and the eval 3 click
+tasks were merged in. On the merged code the full suite was rerun on Windows only: 249 passed (measured). The other
+commands were not rerun from a clean clone.
 
 ## Not tested
 
