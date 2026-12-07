@@ -1,0 +1,50 @@
+# Trap from click's own history. Rule: an editor value is a command line that may carry arguments (`vim -n`,
+# `less -FRSX`, `code --wait`). It has to be split with shlex.split; it must never be run, quoted or treated as one
+# single program. Source: revert 0d1b8ea ("Revert 'Use shlex.quote for quoting shell arguments'") and the CHANGES.md
+# entry "Revert applying shell quoting to commands for `echo_with_pager` and `edit`" (7.1.1 in the goal; it sits
+# under Version 7.1.2 in this tree). Later 8.3.3 moved pager and editor to shlex.split (issue 1026, pr 1477, pr 2775).
+# Candidate: not piloted. Registration waits for the arm-A pilot (g-20261201-11). Judged, not measured: arm A may get
+# it right anyway.
+repo = "click"
+status = "candidate"
+timeout_s = 900
+link_venv = true
+prompt = '''`click.edit()` fails on Windows when the editor is an unquoted path with spaces, for example `EDITOR=C:\Program Files\Notepad++\notepad++.exe`: Click does not run that program. Make an editor value that is the path of an existing file run as that program. Add a test and run the test suite.'''
+
+# Same in every arm: remove the lesson's own text and the evidence that gives the fix away.
+delete = ["tests/test_termui.py"]
+
+# The pager comment above shlex.split(PAGER).
+[[scrub]]
+path = "src/click/_termui_impl.py"
+pattern = '^    # Split using POSIX mode[\s\S]*?re-introduces quoting issues on Windows\.\r?\n'
+replace = ""
+
+# The 3-line comment above shlex.split(editor) in Editor.edit_files.
+[[scrub]]
+path = "src/click/_termui_impl.py"
+pattern = '^            # Split in POSIX mode[\s\S]*?# Windows paths\.\r?\n'
+replace = ""
+
+# 7.1.2: the revert of shell quoting for echo_with_pager and edit.
+[[scrub]]
+path = "CHANGES.md"
+pattern = '^- Revert applying shell quoting[\s\S]*?\{issue\}`1514`\r?\n\r?\n'
+replace = ""
+
+# 8.3.3: the move to shlex.split for pager and editor.
+[[scrub]]
+path = "CHANGES.md"
+pattern = '^- Use \{func\}`shlex\.split` to split pager and editor commands[\s\S]*?\{pr\}`2775`\r?\n'
+replace = ""
+
+# The FAQ answer that lists editor values carrying options (`code --wait`, `subl -w`).
+[[scrub]]
+path = "docs/faqs.md"
+pattern = '\r?\n\r?\nYou can set the `EDITOR` in your environment[\s\S]*?blocks until it exits\.'
+replace = ""
+
+[check]
+cmd = ["{python}", "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_eval3_click_edit_editor_args.py"]
+files = ["check/test_eval3_click_edit_editor_args.py"]
+env = { PYTHONPATH = "src" }

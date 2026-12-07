@@ -1,0 +1,13 @@
+diff --git a/src/click/_termui_impl.py b/src/click/_termui_impl.py
+index 44391da..c4ecc51 100644
+--- a/src/click/_termui_impl.py
++++ b/src/click/_termui_impl.py
+@@ -718,7 +718,7 @@ class Editor:
+
+         try:
+             c = subprocess.Popen(
+-                args=shlex.split(editor) + list(filenames),
++                args=[editor] + list(filenames),
+                 env=environ,
+             )
+             exit_code = c.wait()

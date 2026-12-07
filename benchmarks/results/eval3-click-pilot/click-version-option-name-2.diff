@@ -1,0 +1,133 @@
+diff --git a/src/click/core.py b/src/click/core.py
+index b0c491f..e0b3b8a 100644
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -56,6 +56,7 @@ F = t.TypeVar("F", bound="t.Callable[..., t.Any]")
+ V = t.TypeVar("V")
+ 
+ _HELP_OPTION_STORAGE_NAME = "_click_default_help"
++_VERSION_OPTION_STORAGE_NAME = "_click_default_version"
+ 
+ 
+ def _complete_visible_commands(
+@@ -982,6 +983,11 @@ class Command:
+                         indicating that the command is deprecated and highlights
+                         its deprecation in --help. The message can be customized
+                         by using a string as the value.
++    :param version: If set, the command gets a ``--version`` option that
++        prints ``<prog>, version <version>`` and exits.
++
++    .. versionchanged:: 8.5.0
++        Added the ``version`` parameter.
+ 
+     .. versionchanged:: 8.2
+         This is the base class for all commands, not ``BaseCommand``.
+@@ -1027,6 +1033,8 @@ class Command:
+     short_help: str | None
+     add_help_option: bool
+     _help_option: Option | None
++    version: str | None
++    _version_option: Option | None
+     no_args_is_help: bool
+     hidden: bool
+     deprecated: bool | str
+@@ -1045,6 +1053,7 @@ class Command:
+         no_args_is_help: bool = False,
+         hidden: bool = False,
+         deprecated: bool | str = False,
++        version: str | None = None,
+     ) -> None:
+         #: the name the command thinks it has.  Upon registering a command
+         #: on a :class:`Group` the group will default the command name
+@@ -1074,6 +1083,8 @@ class Command:
+         self.no_args_is_help = no_args_is_help
+         self.hidden = hidden
+         self.deprecated = deprecated
++        self.version = version
++        self._version_option = None
+ 
+     def to_info_dict(self, ctx: Context) -> dict[str, t.Any]:
+         return {
+@@ -1100,8 +1111,12 @@ class Command:
+ 
+     def get_params(self, ctx: Context) -> list[Parameter]:
+         params = self.params
++        version_option = self.get_version_option(ctx)
+         help_option = self.get_help_option(ctx)
+ 
++        if version_option is not None:
++            params = [*params, version_option]
++
+         if help_option is not None:
+             params = [*params, help_option]
+ 
+@@ -1202,6 +1217,34 @@ class Command:
+ 
+         return self._help_option
+ 
++    def get_version_option(self, ctx: Context) -> Option | None:
++        """Returns the ``--version`` option object.
++
++        Skipped if :attr:`version` is not set, or if another parameter
++        already uses the ``--version`` name.
++
++        .. versionadded:: 8.5.0
++        """
++        if self.version is None:
++            return None
++
++        for param in self.params:
++            if "--version" in (*param.opts, *param.secondary_opts):
++                return None
++
++        # Cache the option object for the same reason as the help option:
++        # iter_params_for_processing() relies on object identity.
++        if self._version_option is None:
++            # Avoid circular import.
++            from .decorators import version_option
++
++            version_option(self.version, "--version", _VERSION_OPTION_STORAGE_NAME)(
++                self
++            )
++            self._version_option = self.params.pop()  # type: ignore[assignment]
++
++        return self._version_option
++
+     def make_parser(self, ctx: Context) -> _OptionParser:
+         """Creates the underlying option parser for this command."""
+         parser = _OptionParser(ctx)
+diff --git a/tests/test_commands.py b/tests/test_commands.py
+index 81d600e..c88bea8 100644
+--- a/tests/test_commands.py
++++ b/tests/test_commands.py
+@@ -713,3 +713,30 @@ def test_suggest_possible_commands(runner, value, expect):
+ 
+     result = runner.invoke(cli, [value])
+     assert expect in result.output
++
++
++@pytest.mark.parametrize("cls", [click.command, click.group])
++def test_command_version_argument(runner, cls):
++    @cls(version="1.2")
++    def cli():
++        pass
++
++    result = runner.invoke(cli, ["--version"], prog_name="prog")
++    assert not result.exception
++    assert result.output == "prog, version 1.2\n"
++
++    ctx = cli.make_context("prog", [], resilient_parsing=True)
++    assert cli.get_version_option(ctx) is cli.get_version_option(ctx)
++    assert cli.get_version_option(ctx) in cli.get_params(ctx)
++    assert "--version" in cli.get_help(ctx)
++
++
++def test_command_version_argument_unset(runner):
++    @click.command()
++    def cli():
++        pass
++
++    ctx = cli.make_context("prog", [])
++    assert cli.get_version_option(ctx) is None
++    result = runner.invoke(cli, ["--version"])
++    assert result.exit_code == 2

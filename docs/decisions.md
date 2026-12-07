@@ -643,8 +643,24 @@
   nothing changes; the PreToolUse hook still reports it once per session. Fewer writes also means fewer chances
   for the 2026-11-23 WAL race.
 
+### 2026-12-07 (eval 3 click pilot: no-go)
+- Arm A on the three click traps: 0/3 each, 0/9 pooled (measured, `claude-sonnet-5-5`); Wilson 95% 0 to 56% per trap
+  and 0 to 30% pooled (modelled). The bar was 2 of 3 on any trap, so it is a no-go: no trap goes on to the arm A vs D
+  comparison (g-20261201-12). No lesson was shown to a model, so it neither supports nor counts against lessons.
+  Write-up: `docs/eval3-click-pilot.md`.
+- Why (judged): in each trap the code beside the edit already does the right thing, and scrubbing prose leaves the code.
+- Run 2's agent installed click's dev packages through the linked `.venv` into this repo's real one, and broke it
+  (repaired). The 0/9 stands: every check asserts that click came from its own tree (measured). Not fixed in the harness
+  yet: `link_venv` trees need a throwaway venv instead of the link before any more runs.
+- The three tasks stay `candidate` and their files are unchanged; whether to drop them is the author's call.
+- Harness: runs happen in `%PUBLIC%\runs`, outside the repo and the home folder. Finished trees move to
+  `.cache/eval3/`, and a run refuses to start beside another tree: the first `--validate` there left its folders behind
+  (`rmtree(ignore_errors=True)` can't delete git's read-only objects on Windows). The agent's environment drops the
+  parent session's `CLAUDE*` variables, and saved rows show the home folder as `~`.
+
 ### Next
-- Eval 3: the null result is written up in `docs/eval3-null-result.md`; the next direction is the author's call.
+- Eval 3: both pilots are null (`docs/eval3-null-result.md`, `docs/eval3-click-pilot.md`); the next direction is
+  the author's call.
 - Dogfood (`docs/dogfooding.md`), and review `.relatehack/hook.jsonl` for noise and misses.
 - Start of each session: `docs/next-session.md` (current state and a paste-in prompt).
 - Public evidence plan: `docs/public-eval-plan.md` (eval 3 A/B with a CLAUDE.md arm, eval 1 on real code, eval 2

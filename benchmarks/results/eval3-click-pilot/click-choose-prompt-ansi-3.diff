@@ -1,0 +1,112 @@
+diff --git a/src/click/__init__.py b/src/click/__init__.py
+index a34ab02..da86218 100644
+--- a/src/click/__init__.py
++++ b/src/click/__init__.py
+@@ -40,6 +40,7 @@ from .exceptions import UsageError as UsageError
+ from .formatting import HelpFormatter as HelpFormatter
+ from .formatting import wrap_text as wrap_text
+ from .globals import get_current_context as get_current_context
++from .termui import choose as choose
+ from .termui import clear as clear
+ from .termui import confirm as confirm
+ from .termui import echo_via_pager as echo_via_pager
+diff --git a/src/click/termui.py b/src/click/termui.py
+index 5aa2f7b..266caf2 100644
+--- a/src/click/termui.py
++++ b/src/click/termui.py
+@@ -339,6 +339,40 @@ def confirm(
+     return rv
+ 
+ 
++def choose(text: str, choices: cabc.Sequence[str], err: bool = False) -> str:
++    """Prompts the user to pick one of several choices by number.
++
++    The choices are echoed as a numbered list (starting at 1), then the
++    user is asked for a number. Invalid input re-asks until a valid
++    number is entered.
++
++    If the user aborts the input by sending a interrupt signal this
++    function will catch it and raise a :exc:`Abort` exception.
++
++    :param text: the question to ask.
++    :param choices: the strings to choose from. Must not be empty.
++    :param err: if set to true the file defaults to ``stderr`` instead of
++                ``stdout``, the same as with echo.
++    :return: the chosen string.
++    """
++    if not choices:
++        raise ValueError("'choices' must not be empty.")
++
++    for index, choice in enumerate(choices, 1):
++        echo(f"  {index}) {choice}", err=err)
++
++    prompt = f"{text}: "
++
++    while True:
++        try:
++            value = _readline_prompt(visible_prompt_func, prompt, err).strip()
++        except (KeyboardInterrupt, EOFError):
++            raise Abort() from None
++        if value.isdigit() and 1 <= int(value) <= len(choices):
++            return choices[int(value) - 1]
++        echo(_("Error: invalid input"), err=err)
++
++
+ def get_pager_file(
+     color: bool | None = None,
+ ) -> t.ContextManager[t.TextIO]:
+diff --git a/tests/test_utils/test_choose.py b/tests/test_utils/test_choose.py
+new file mode 100644
+index 0000000..50b2729
+--- /dev/null
++++ b/tests/test_utils/test_choose.py
+@@ -0,0 +1,49 @@
++import pytest
++
++import click
++
++
++def _cli():
++    @click.command()
++    def cli():
++        click.echo(f"picked {click.choose('Color', ['red', 'green', 'blue'])}")
++
++    return cli
++
++
++def test_choose(runner):
++    result = runner.invoke(_cli(), input="2\n")
++    assert not result.exception
++    assert result.output == "  1) red\n  2) green\n  3) blue\nColor: 2\npicked green\n"
++
++
++@pytest.mark.parametrize("bad", ["0", "4", "x", "", "-1"])
++def test_choose_reasks_on_invalid(runner, bad):
++    result = runner.invoke(_cli(), input=f"{bad}\n3\n")
++    assert not result.exception
++    assert result.output == (
++        "  1) red\n  2) green\n  3) blue\n"
++        f"Color: {bad}\nError: invalid input\nColor: 3\npicked blue\n"
++    )
++
++
++def test_choose_err(runner):
++    @click.command()
++    def cli():
++        click.echo(click.choose("Color", ["red", "green"], err=True))
++
++    result = runner.invoke(cli, input="1\n")
++    assert not result.exception
++    assert result.stdout == "red\n"
++    assert "  1) red\n  2) green\nColor: " in result.stderr
++
++
++def test_choose_abort_on_eof(runner):
++    result = runner.invoke(_cli(), input="")
++    assert isinstance(result.exception, SystemExit)
++    assert result.exit_code == 1
++
++
++def test_choose_empty_choices():
++    with pytest.raises(ValueError):
++        click.choose("Color", [])
