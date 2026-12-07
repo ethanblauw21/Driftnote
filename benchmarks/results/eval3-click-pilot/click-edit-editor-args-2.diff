@@ -1,0 +1,87 @@
+diff --git a/src/click/_termui_impl.py b/src/click/_termui_impl.py
+index 44391da..ea6be53 100644
+--- a/src/click/_termui_impl.py
++++ b/src/click/_termui_impl.py
+@@ -716,9 +716,18 @@ class Editor:
+             environ = os.environ.copy()
+             environ.update(self.env)
+ 
++        # If the editor value is the path of an existing file, run it as a
++        # program as-is. This handles unquoted paths with spaces, such as
++        # "C:\Program Files\Notepad++\notepad++.exe", which shlex would split
++        # (and strip backslashes from).
++        if os.path.isfile(editor):
++            editor_args = [editor]
++        else:
++            editor_args = shlex.split(editor)
++
+         try:
+             c = subprocess.Popen(
+-                args=shlex.split(editor) + list(filenames),
++                args=editor_args + list(filenames),
+                 env=environ,
+             )
+             exit_code = c.wait()
+diff --git a/tests/test_utils/test_edit.py b/tests/test_utils/test_edit.py
+new file mode 100644
+index 0000000..6df6e8b
+--- /dev/null
++++ b/tests/test_utils/test_edit.py
+@@ -0,0 +1,57 @@
++import sys
++from unittest.mock import patch
++
++import click
++from click._compat import WIN
++from click._termui_impl import Editor
++
++
++def test_editor_path_with_spaces_not_split(tmp_path):
++    """An editor value that is the path of an existing file is run as that
++    program, even if it is unquoted and contains spaces.
++    """
++    editor_dir = tmp_path / "Program Files" / "My Editor"
++    editor_dir.mkdir(parents=True)
++    editor = editor_dir / ("my editor.exe" if WIN else "my editor")
++    editor.write_text("")
++    target = tmp_path / "file.txt"
++
++    with patch("subprocess.Popen") as popen:
++        popen.return_value.wait.return_value = 0
++        Editor(editor=str(editor)).edit_files([str(target)])
++
++    assert popen.call_args.kwargs["args"] == [str(editor), str(target)]
++
++
++def test_editor_command_with_args_still_split():
++    with patch("subprocess.Popen") as popen:
++        popen.return_value.wait.return_value = 0
++        Editor(editor="myeditor --wait").edit_files(["file.txt"])
++
++    assert popen.call_args.kwargs["args"] == ["myeditor", "--wait", "file.txt"]
++
++
++def test_edit_runs_editor_at_path_with_spaces(tmp_path, monkeypatch):
++    """End to end: click.edit() runs a real program whose path has spaces."""
++    editor_dir = tmp_path / "Program Files" / "Editor"
++    editor_dir.mkdir(parents=True)
++    script = editor_dir / "edit script.py"
++    script.write_text(
++        "import sys\nwith open(sys.argv[1], 'w') as f:\n    f.write('edited\\n')\n"
++    )
++
++    if WIN:
++        editor = editor_dir / "my editor.bat"
++        editor.write_text(f'@"{sys.executable}" "{script}" %*\r\n')
++    else:
++        editor = editor_dir / "my editor"
++        editor.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
++        editor.chmod(0o755)
++
++    monkeypatch.setenv("EDITOR", str(editor))
++    monkeypatch.delenv("VISUAL", raising=False)
++    target = tmp_path / "file.txt"
++    target.write_text("original\n")
++
++    click.edit(filename=str(target))
++    assert target.read_text() == "edited\n"
