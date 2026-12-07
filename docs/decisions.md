@@ -649,6 +649,9 @@
   comparison (g-20261201-12). No lesson was shown to a model, so it neither supports nor counts against lessons.
   Write-up: `docs/eval3-click-pilot.md`.
 - Why (judged): in each trap the code beside the edit already does the right thing, and scrubbing prose leaves the code.
+- Run 2's agent installed click's dev packages through the linked `.venv` into this repo's real one, and broke it
+  (repaired). The 0/9 stands: every check asserts that click came from its own tree (measured). Not fixed in the harness
+  yet: `link_venv` trees need a throwaway venv instead of the link before any more runs.
 - The three tasks stay `candidate` and their files are unchanged; whether to drop them is the author's call.
 - Harness: runs happen in `%PUBLIC%\runs`, outside the repo and the home folder. Finished trees move to
   `.cache/eval3/`, and a run refuses to start beside another tree: the first `--validate` there left its folders behind

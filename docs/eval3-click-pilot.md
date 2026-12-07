@@ -67,17 +67,34 @@ need nearby code that points the wrong way.
 - **The fixes are public.** They are in click's released source, so the model may know them from training (not tested).
 - **No transcript** (`--no-session-persistence`), so what a run read is unknown.
 - One model, at its default effort.
+- **The runs shared one `.venv`, and run 2 changed it.** See the next section.
+
+## Run 2 changed the shared `.venv`
+
+Added 2026-12-07, after the runs. The second run in order (`click-choose-prompt-ansi` run 1, tree `f43cbca29b4a68a8`)
+installed click's locked dev packages at 08:39 to 08:40, and the `.venv` link sent them into this repo's real `.venv`
+(measured, file times). It made click an editable install of that run's own `src`, and downgraded `typing_extensions`,
+which broke `anyio` and four of this repo's test files. The `.venv` has been repaired.
+
+**The 0/9 stands.** Each run's agent and check had its own tree's `src` first on the import path, and each check starts
+with a test that click was imported from that `src`. It passed in all 9 runs (measured). The editable path pointed at a
+folder that was moved away before run 3 started, so runs 3 to 9 could not import run 2's click from it. After the
+repair, the same checks on the 9 saved trees pass again, each importing its own `src`; a control with the wrong click
+fails that test (measured, no model).
+
+What it does cost: the runs were not fully independent. Runs 3 to 9 had click's dev tools and pytest 9.0.2 in `.venv`,
+which runs 1 and 2 did not start with. That is unlikely to bear on the traps (judged).
 
 ## Remaining leaks
 
 A leak would push arm A towards 0, the direction of this result.
 
-- **Unscrubbed click 8.5.1 in the linked `.venv`.** Every tree links this repo's `.venv`, whose `site-packages/click`
-  has the comments and docstrings the tasks scrub.
+- **Unscrubbed click 8.5.1 in the linked `.venv`**, for runs 1 and 2 only. Its `site-packages/click` has the comments
+  and docstrings the tasks scrub. Run 2 replaced it (below), so runs 3 to 9 had no unscrubbed copy there.
 - **The `.venv` link also points back here.** Its target is inside this repo's folder, and the editable install names
   it, so an agent that followed the link could reach the tasks. So could one that searched the whole disk: the agents
-  run unsandboxed. Nothing in the saved rows or diffs shows one doing so, but without a transcript that can't be ruled
-  out.
+  run unsandboxed. Run 2 installed packages through the link. Whether any run read the tasks is unknown, without a
+  transcript.
 - **The code itself**, as above: left in on purpose, the same in every arm.
 
 Closed before the runs: trees now run in `%PUBLIC%\runs` instead of `.cache/eval3/`, so going up from the working folder
