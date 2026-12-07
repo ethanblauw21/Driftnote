@@ -46,7 +46,10 @@ from .extract import _no_window
 
 TASKS = ROOT / "benchmarks" / "eval3" / "tasks"
 CACHE = ROOT / ".cache" / "repos"
-WORK = ROOT / ".cache" / "eval3"
+# Run trees live outside this repo and the home folder: an agent going up from its cwd must not meet the tasks, the
+# unscrubbed clones or this repo's CLAUDE.md. The name is neutral because the agent sees it.
+WORK = Path(os.environ.get("PUBLIC") or "/var/tmp") / "runs"
+KEPT = ROOT / ".cache" / "eval3"  # finished trees: a tree left in WORK would show the next agent its work
 ARMS = ("A", "B", "C", "D")
 HOOK_ARMS = ("C", "D")
 SELF = "self"
@@ -56,8 +59,10 @@ B_BEGIN, B_END = "<!-- eval3 lessons -->", "<!-- /eval3 lessons -->"
 GIT_ENV = {"GIT_AUTHOR_NAME": "eval3", "GIT_AUTHOR_EMAIL": "eval3@invalid", "GIT_COMMITTER_NAME": "eval3",
            "GIT_COMMITTER_EMAIL": "eval3@invalid", "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
            "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"}
-# Set by Claude Code in its own tool processes; a nested `claude -p` must not inherit them.
-NESTED_ENV = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT")
+# The parent session's variables: a nested `claude -p` must not inherit its plugins, effort or messaging, nor the
+# shell's record of the folder it was started from. Auth and the Git Bash location stay.
+NESTED_KEEP = ("CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR")
+NESTED_DROP = ("PWD", "OLDPWD", "VIRTUAL_ENV")
 
 
 class TaskError(Exception):
@@ -259,11 +264,27 @@ def _hook(task: Task, arm: str, clone: Path, run_dir: Path, lessons: list[dict])
 
 
 def _rel(path: Path) -> str:
-    """A path for the results file: relative to the repo when inside it, so no home folder goes public."""
-    try:
-        return path.resolve().relative_to(ROOT.resolve()).as_posix()
-    except ValueError:
-        return str(path)
+    """A path for the results file: `runs/...` under WORK, else relative to the repo, so no home folder goes public."""
+    for base, top in ((WORK.parent, WORK), (ROOT, ROOT)):
+        if path.resolve().is_relative_to(top.resolve()):
+            return path.resolve().relative_to(base.resolve()).as_posix()
+    return str(path)
+
+
+def redact(v):
+    """A record with the home folder replaced by `~` in every string, however it is spelled (C:\\, C:/, /c/)."""
+    if isinstance(v, dict):
+        return {k: redact(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [redact(x) for x in v]
+    if not isinstance(v, str):
+        return v
+    home = Path.home()
+    drive = home.drive[:1]
+    start = rf"(?:{drive}:|/(?:mnt/)?{drive})?" if drive else ""
+    body = "".join(r"[\\/]+" + re.escape(x) for x in home.parts[1:])
+    v = re.sub(start + body + r"(?![\w-])", "~", v, flags=re.I)
+    return re.sub(rf"pytest-of-{re.escape(home.name)}\b", "pytest-of-user", v)
 
 
 def claude_exe() -> str:
@@ -280,7 +301,9 @@ def agent_cmd(task: Task, model: str, exe: str = "claude") -> list[str]:
 
 
 def agent_env(task: Task, clone: Path) -> dict:
-    e = {k: v for k, v in os.environ.items() if not k.startswith("RELATEHACK_") and k not in NESTED_ENV}
+    e = {k: v for k, v in os.environ.items() if k.upper() not in NESTED_DROP
+         and not k.upper().startswith("RELATEHACK_")
+         and (k.upper() in NESTED_KEEP or not k.upper().startswith("CLAUDE"))}
     e["RELATEHACK_USER_STORE"] = "off"
     for k, v in task.check.get("env", {}).items():  # the agent's own test runs see what the check sees
         e[k] = _abs_env(v, clone)
@@ -325,10 +348,9 @@ def run_check(task: Task, clone: Path) -> dict:
     return {"passed": out.returncode == 0, "exit": out.returncode, "output_tail": (out.stdout + out.stderr)[-1500:]}
 
 
-def shown(log: str | None) -> list[str]:
+def shown(p: Path) -> list[str]:
     """Lesson ids the hook showed during the run, in order, from its log."""
-    p = ROOT / log if log else None  # relative to the repo, or absolute when outside it
-    if not p or not p.is_file():
+    if not p.is_file():
         return []
     ids = []
     for line in p.read_text(encoding="utf-8").splitlines():
@@ -351,6 +373,34 @@ def new_run_dir(work: Path) -> Path:
     return work / secrets.token_hex(8)
 
 
+def _unlink_venv(run_dir: Path) -> None:
+    """Remove the tree's `.venv` link (never its target), so nothing that moves or deletes the tree can follow it."""
+    link = run_dir / "repo" / ".venv"
+    if os.path.isjunction(link):
+        os.rmdir(link)
+    elif link.is_symlink():
+        link.unlink()
+    elif link.exists():
+        raise TaskError(f"{link} is not a link: not touching {run_dir}")
+
+
+def discard(run_dir: Path) -> None:
+    """Delete a run's tree, git's read-only object files included."""
+    def writable(fn, path, _exc):
+        os.chmod(path, 0o700)
+        fn(path)
+    _unlink_venv(run_dir)
+    if run_dir.exists():
+        shutil.rmtree(run_dir, onexc=writable)
+
+
+def retire(run_dir: Path, kept: Path) -> Path:
+    """Move a finished tree out of the folder runs happen in."""
+    _unlink_venv(run_dir)
+    kept.mkdir(parents=True, exist_ok=True)
+    return Path(shutil.move(run_dir, kept / run_dir.name))
+
+
 def run_one(task: Task, arm: str, n: int, tasks: list[Task], model: str, work: Path = WORK,
             dry_run: bool = False, exe: str | None = None, keep: bool = True) -> dict:
     if arm not in ARMS:
@@ -364,6 +414,8 @@ def run_one(task: Task, arm: str, n: int, tasks: list[Task], model: str, work: P
         sha, clean = _tasks_clean()
         if task.status == "registered" and not clean:
             raise TaskError("benchmarks/eval3/tasks has uncommitted changes: commit before a registered run")
+    if work == WORK and work.is_dir() and any(work.iterdir()):
+        raise TaskError(f"{work} holds another run's tree, which this run's agent could read: move it out first")
     run_dir = new_run_dir(work)
     lessons = repo_lessons(task, tasks)
     info = materialise(task, arm, run_dir, lessons)
@@ -379,11 +431,16 @@ def run_one(task: Task, arm: str, n: int, tasks: list[Task], model: str, work: P
                                                stdin=subprocess.DEVNULL, **_no_window()).stdout.strip()
         rec["agent"] = run_agent(agent_cmd(task, model, exe), clone, agent_env(task, clone), task.timeout_s)
         rec["diff_stat"] = _git(clone, "diff", "--shortstat", info["base_sha"]).strip()
-    rec["shown"] = shown(info.get("store", {}).get("log"))
+    rec["shown"] = shown(run_dir / "store" / "hook.jsonl")
     rec["check"] = run_check(task, clone)
     rec["mistake"] = not rec["check"]["passed"]
     if not keep:
-        shutil.rmtree(run_dir, ignore_errors=True)
+        discard(run_dir)
+    elif work == WORK and not dry_run:
+        try:
+            rec["run_dir"] = _rel(retire(run_dir, KEPT))
+        except OSError as e:  # a process still has a file open; the run counts, and the next one will refuse to start
+            print(f"warning: could not move {run_dir} to {KEPT}: {e}", file=sys.stderr)
     return rec
 
 
@@ -402,7 +459,7 @@ def validate(task: Task, work: Path = WORK) -> dict:
         chk = run_check(task, clone)
         out[name] = {"ok": chk["passed"] == want, "passed": chk["passed"],
                      **({} if chk["passed"] == want else {"output_tail": chk["output_tail"]})}
-        shutil.rmtree(run_dir, ignore_errors=True)
+        discard(run_dir)
     return out
 
 
@@ -410,7 +467,7 @@ def append(rec: dict, out_dir: Path = RESULTS) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     p = out_dir / f"eval3-{time.strftime('%Y-%m-%d')}.jsonl"
     with open(p, "a", encoding="utf-8") as f:
-        f.write(json.dumps(rec) + "\n")
+        f.write(json.dumps(redact(rec)) + "\n")
     return p
 
 

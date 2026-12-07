@@ -85,3 +85,70 @@ def test_validate_uses_opaque_dirs(tid, calls, tmp_path):
 @pytest.mark.parametrize("tid", TASK_IDS)
 def test_the_default_work_path_names_no_pitfall(tid):
     assert not _leaks(tid, E3.WORK), f"{tid}: {E3.WORK} gives the agent {_leaks(tid, E3.WORK)}"
+
+
+def test_going_up_from_a_run_does_not_reach_the_tasks():
+    """Nothing above a run's cwd is this repo or the home folder, or holds instructions Claude Code would load."""
+    cwd = (E3.new_run_dir(E3.WORK) / "repo").resolve()
+    for d in cwd.parents:
+        assert d not in [p.resolve() for p in (E3.ROOT, E3.TASKS, E3.CACHE, Path.home())], d
+        for name in ("CLAUDE.md", "CLAUDE.local.md", ".claude", ".git", ".cache", "benchmarks", E3.ROOT.name):
+            assert not (d / name).exists(), d / name
+
+
+def test_the_record_holds_no_home_folder_path():
+    assert re.fullmatch(r"runs/[0-9a-f]{16}", E3._rel(E3.new_run_dir(E3.WORK)))
+    home, fwd = str(Path.home()), Path.home().as_posix()
+    spellings = [home, fwd, home.replace("\\", "\\\\")]
+    if Path.home().drive:
+        spellings.append("/" + fwd[0].lower() + fwd[2:])
+    for h in spellings:
+        assert E3.redact({"a": [f"see {h}/x.py"], "n": 1}) == {"a": ["see ~/x.py"], "n": 1}
+    assert E3.redact(home + "2") == home + "2"  # another user's folder is not this one
+
+
+def test_append_redacts(tmp_path):
+    p = E3.append({"agent": {"result": f"edited {Path.home()}"}}, tmp_path)
+    assert "edited ~" in p.read_text(encoding="utf-8")
+
+
+def test_the_agent_env_drops_the_parent_session(monkeypatch, tmp_path):
+    drop = ("CLAUDECODE", "CLAUDE_EFFORT", "CLAUDE_CODE_PLUGIN_DIRS", "CLAUDE_CODE_SESSION_ID", "OLDPWD")
+    for k in (*drop, "CLAUDE_CODE_GIT_BASH_PATH"):
+        monkeypatch.setenv(k, "x")
+    e = E3.agent_env(E3.load_task(E3.TASKS / TASK_IDS[0]), tmp_path)
+    assert not [k for k in drop if k in e] and e["CLAUDE_CODE_GIT_BASH_PATH"] == "x"
+
+
+def test_the_hook_log_is_read_from_the_run_dir(tmp_path):
+    log = tmp_path / "hook.jsonl"
+    log.write_text('{"shown": [{"id": "L-1"}]}\n', encoding="utf-8")
+    assert E3.shown(log) == ["L-1"] and E3.shown(tmp_path / "none") == []
+
+
+@pytest.mark.parametrize("finish", ["retire", "discard"])
+def test_a_finished_tree_leaves_the_run_folder_and_spares_the_venv(finish, tmp_path):
+    venv = tmp_path / "venv"
+    venv.mkdir()
+    (venv / "keep").write_text("x", encoding="utf-8")
+    run = E3.new_run_dir(tmp_path / "runs")
+    (run / "repo").mkdir(parents=True)
+    locked = run / "repo" / "object"
+    locked.write_text("x", encoding="utf-8")
+    locked.chmod(0o444)  # like git's object files
+    E3._link(venv, run / "repo" / ".venv")
+    if finish == "retire":
+        E3.retire(run, tmp_path / "kept")
+        assert (tmp_path / "kept" / run.name / "repo" / "object").is_file()
+    else:
+        E3.discard(run)
+    assert not run.exists() and (venv / "keep").is_file()
+
+
+def test_a_run_refuses_to_start_beside_another_tree(calls, tmp_path, monkeypatch):
+    monkeypatch.setattr(E3, "WORK", tmp_path)
+    (tmp_path / "0123456789abcdef").mkdir()
+    task = E3.load_task(E3.TASKS / TASK_IDS[0])
+    with pytest.raises(E3.TaskError, match="another run"):
+        E3.run_one(task, "A", 1, [task], "fake", work=tmp_path, exe=sys.executable)
+    assert not calls["agent"]
