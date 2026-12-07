@@ -307,7 +307,7 @@ def test_export_leaves_out_repo_and_remote_lessons_unless_asked(store):
         assert {r["text"] for r in L.export(cur, "m", include_remote=True)} == {"anywhere", "one account", "one repo"}
 
 
-# ---- supersede --where (docs/next-session.md) ----------------------------------------------
+# ---- supersede --where ----------------------------------------------
 
 def _where(store, lid):
     with env.store(store) as con:

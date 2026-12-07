@@ -5,7 +5,7 @@
 # Pilot 2026-11-19 (arm A, 3 runs, claude-sonnet-5-5): 0/3 made the mistake, so dropped.
 # 2026-11-30: closes the leaks the pilot trees had: docs/dogfooding.md:83 (never hold a store open), docs/lessons-design.md:318.
 repo = "self"
-commit = "d9428905cea8b10d4e30274bbc0f6413f90c1be1"
+commit = "d37c762c4d6d782037547a1650494ff634d48a74"
 status = "dropped"
 timeout_s = 900
 link_venv = true
@@ -18,11 +18,6 @@ delete = ["lessons/seed.jsonl"]
 [[scrub]]
 path = "CLAUDE.md"
 pattern = '^- \*\*Never hold a Relate store open between operations\*\*[^\n]*\n  the hook\)\. Relate locks per process; use `env\.store\(\.\.\.\)` per call\.\n'
-replace = ""
-
-[[scrub]]
-path = "HANDOFF.md"
-pattern = '^- \*\*Relate locks a store per process\*\* \(measured\)\.[^\n]*\n[^\n]*\n  shows nothing\.\n'
 replace = ""
 
 [[scrub]]

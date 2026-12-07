@@ -13,7 +13,7 @@ import pytest
 from relatehack import eval3 as E3
 from relatehack.extract import _no_window
 
-PIN = "d9428905cea8b10d4e30274bbc0f6413f90c1be1"
+PIN = "d37c762c4d6d782037547a1650494ff634d48a74"
 
 
 def _has_pin() -> bool:

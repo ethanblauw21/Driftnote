@@ -2,7 +2,7 @@
 # right above in ingest(), docs/lessons-design.md spells out the query, and tests/test_relate_features.py pins it.
 # Pilot 2026-11-19 (arm A, 3 runs, claude-sonnet-5-5): 0/3 made the mistake, so dropped.
 repo = "self"
-commit = "d9428905cea8b10d4e30274bbc0f6413f90c1be1"
+commit = "d37c762c4d6d782037547a1650494ff634d48a74"
 status = "dropped"
 timeout_s = 900
 link_venv = true

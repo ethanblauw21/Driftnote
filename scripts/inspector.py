@@ -6,7 +6,7 @@
 Each case calls one tool against a fresh store built from a conformance fixture (py_edges for the code-graph
 server, py_basic with seeded lessons for the lessons server). Output is stored as {"result": <inspector JSON>}.
 Lesson ids and times are random per run, so lessons-server outputs are normalised before comparing.
-Config goes in -e after the server command: Inspector takes --flags as its own (see HANDOFF landmines).
+Config goes in -e after the server command: Inspector takes --flags as its own.
 """
 
 import json

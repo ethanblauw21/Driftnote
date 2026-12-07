@@ -39,7 +39,7 @@ Priority order:
 - In the write-up, describe the earlier codebase-indexer as prior art whose *lessons* shaped this design, with no code
   reused. Link it there, not as a substitute component.
 
-The open items in `HANDOFF.md` (the query-prefix A/B, the DESCRIBED-query vector, the held-out run) move to the
+The open items (the query-prefix A/B, the DESCRIBED-query vector, the held-out run) move to the
 stretch list. Run the held-out repos once near the end, only if there's time, for honest numbers.
 
 ## Phase 0 — today and tomorrow
@@ -112,7 +112,7 @@ Ranked by value to the judges:
    finishes early.
 4. **Concept anchors** with the fixed vocabulary, if phase 2 skipped them.
 5. **Held-out eval run** for retrieval and hook gold on lru-cache and bullmq, reported separately.
-6. **Retrieval polish** from the `HANDOFF.md` list. Last, because judges weigh it least.
+6. **Retrieval polish** from the open-items list. Last, because judges weigh it least.
 
 ## Explicitly out of scope
 

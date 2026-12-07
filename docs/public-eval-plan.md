@@ -109,7 +109,7 @@ weekly so there is a dated trail.
 
 ## Schedule
 
-- Week of 11-17: the precision fixes (`docs/next-session.md`). Start the eval 3 harness and pick candidate tasks.
+- Week of 11-17: the precision fixes. Start the eval 3 harness and pick candidate tasks.
   Start the hook on at least one public repo besides this one.
 - Week of 11-24 (short, Thanksgiving): pre-register eval 3, run the pilot and the full runs overnight. Eval 1 on
   public code. The eval 2 gold set.

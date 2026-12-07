@@ -134,6 +134,12 @@ Tests: `python -m pytest -q`.
 Design inspiration only, no code reused: the author's own codebase-indexer, segmem, claude-conductor and arming-room
 projects. Everything here was written during the contest.
 
+## About this repository
+
+Developed privately from 2026-11-12 and published from a cleaned copy with the commit history preserved: private
+notes and an email address were removed, and the commit dates are unchanged. That changed the commit ids, so
+ids in the raw files under `benchmarks/results/` refer to the private original.
+
 ## License
 
 MIT
