@@ -1,4 +1,4 @@
-# relateHackProj (working name)
+# Driftnote
 
 **Notes a coding agent leaves on your code, kept in a [Relate](https://relatedb.ai) graph, that know when the code
 has changed.** An entry for the Relate by Neo4j hackathon (NODES 2026), started 2026-11-12.
@@ -38,7 +38,8 @@ vector index, a full-text index, read-only opens and `flush()` checkpoints.
 
 ## Setup and run
 
-You need git and [uv](https://docs.astral.sh/uv/). No account or API key. From a clone of this repo:
+You need git and [uv](https://docs.astral.sh/uv/). No account or API key. The command is called `relatehack`. From a clone of this
+repo:
 
 ```
 uv venv --python 3.12 .venv

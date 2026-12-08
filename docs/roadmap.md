@@ -1,4 +1,4 @@
-# Roadmap (theorized) — relateHackProj
+# Roadmap (theorized) — Driftnote
 
 Status: **plan, not commitment.** Written 2026-11-12, day 1. Revisit at each weekly check-in and update this file
 when the plan changes. The design behind phases 1–2 is in `docs/lessons-design.md`.

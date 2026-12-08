@@ -1,7 +1,7 @@
-# Write-up (draft for Devpost)
+# Driftnote write-up (draft for Devpost)
 
 Paste everything below the line into Devpost.
-Title: the final name. Tagline: "Notes a coding agent leaves on your code, that know when the code has changed."
+Title: Driftnote. Tagline: "Notes a coding agent leaves on your code, that know when the code has changed."
 
 ---
 

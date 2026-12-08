@@ -4,7 +4,7 @@
 
 | Question (BRIEF §10) | Decision |
 |---|---|
-| Name | `relateHackProj` placeholder; package `relatehack`. Rename before submission. |
+| Name | Driftnote (chosen 2026-12-08; a placeholder until then); package `relatehack`. |
 | Embedder | `jinaai/jina-embeddings-v2-base-code` via fastembed (ONNX, CPU, 768-dim). Symbol vectors precomputed in the committed `.rl`; judges embed only queries. A/B the query instruction. |
 | Hook output | One-line pointers with lesson ids by default; short body behind a flag and as an eval arm. |
 | Delivery | pip + Claude Code plugin first. Keep the hook core agent-neutral (JSON in, pointers out) so adapters for other coding agents are thin. |
