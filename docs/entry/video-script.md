@@ -1,70 +1,102 @@
 # Video script
 
-Length: about 1:45. **The limit is 2:00** (contest rules, section 4). It shows public code only and reads the same
-whatever eval 3 finds.
+Silent, about 1:45. **The contest allows 1 to 2 minutes.** The captions are the lines starting with `#`: they are pasted
+into the terminal, where Bash ignores them, so no video editing is needed.
 
 ## Before recording
 
-1. In a clone with the environment set up and active (README, "Setup and run"), run `relatehack fetch click`.
-2. Run `python scripts/demo.py` once, so the recording doesn't hit a slow first start.
-3. Full-screen terminal, about 110 columns, 18 pt or larger. Hide work paths and notifications. In Git Bash, set a
-   short prompt: `PS1='$ '`.
-4. Open the README's "How it uses Relate" section in a browser tab.
-5. Type `clear`. Use no music and no logos, so there is nothing to get permission for.
+1. Use **Git Bash on Windows** (shot 2 needs it), in the repo's folder, with the README's setup done. Then paste:
 
-In `--pause` mode, the demo waits for Enter before each step. Press it where the script says **[Enter]**.
+   ```bash
+   source .venv/Scripts/activate
+   relatehack fetch click
+   python scripts/demo.py
+   unset MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
+   export RELATEHACK_USER_STORE=off GIT_PAGER=cat
+   PS1='$ '; printf '\e]0;Driftnote\a'; clear
+   ```
 
-## 0:00–0:15 The problem
+   The last three lines make shot 2 fail as it should, keep this machine's own lessons off screen, and hide the user,
+   computer and folder names.
+2. Full-screen the terminal, about 110 columns, 18 pt or larger. Turn off notifications. No music, no logos.
+3. Keep this page on another screen. For each block: copy it, paste it, press Enter, then hold until the next time.
 
-On screen: an empty terminal.
+## 0:00–0:10 Opening
 
-> Coding agents forget. What one session learns about your code, the next one doesn't know. And if you write it down,
-> nothing tells you when it's out of date. This keeps those lessons in a Relate graph, attached to the code.
+```bash
+# Driftnote: notes a coding agent leaves on your code,
+# kept in a Relate graph. They know when the code has changed.
+```
 
-## 0:15–0:35 The graph
+## 0:10–0:38 Shot 1: a real success
 
-Type: `python scripts/cypher.py store/demo.rl`
+Paste at 0:10. On screen: the lesson.
 
-On screen: the Cypher query, then each lesson, its function and that function's callers.
+```bash
+clear
+# REAL CASE 1. A lesson saved in this project:
+grep -o 'The hook must never[^"]*' lessons/seed.jsonl
+```
 
-> This is a Relate file, with the code of click, a public Python library. Each lesson is anchored to a function, and
-> the graph knows what calls that function. It's one file with no server, because it's opened fresh every time the
-> agent touches code.
+Paste at 0:18. On screen: the commit's date, then the code. Hold until 0:38.
 
-## 0:35–0:58 The lesson arrives
+```bash
+# 2026-12-01: an agent changing hook.py rated that lesson "helped". Its note:
+# "reindex_hook now catches every exception, logs it and returns '' instead of re-raising"
+git log -1 --date=short --format='%ad  %s' 7d78ea0
+sed -n '457,468p' src/relatehack/hook.py
+```
 
-Type: `clear`, then `python scripts/demo.py --pause`. **[Enter]**, wait two seconds, **[Enter]**.
+## 0:38–1:06 Shot 2: a real success, re-enacted
 
-On screen: step 1 lists the lessons in one file. Step 2 is the hook's message, which says "2 hops".
+Paste at 0:38. On screen: `fatal: ambiguous argument 'heads\main;.gitignore'`.
 
-> Now an agent is about to edit a function called secho. There's no lesson on secho. But secho calls echo, and echo
-> calls should_strip_ansi, which has one. The hook follows those calls, and the agent sees the warning before it
-> edits.
+```bash
+clear
+# REAL CASE 2: a re-enactment of a recurring problem. Git Bash garbles this command:
+git show heads/main:.gitignore
+```
 
-## 0:58–1:15 The code changes
+Paste at 0:47. On screen: the lesson.
 
-**[Enter]**
+```bash
+# The lesson an agent is shown before it runs a command like that:
+relatehack lessons --command "git show heads/main:.gitignore" --shell bash --store store/demo.rl --repo click
+```
 
-On screen: step 3. Point at `stale`.
+Paste at 0:57. On screen: the file's contents. Hold until 1:06.
 
-> Then someone changes that function. The lesson might be wrong now, so it's marked stale straight away. It's still
-> shown, but the agent knows to check it.
+```bash
+# With the lesson's fix:
+MSYS_NO_PATHCONV=1 git show heads/main:.gitignore
+```
 
-## 1:15–1:35 The code is renamed
+## 1:06–1:33 Shot 3: demo
 
-**[Enter]**, then **[Enter]** as you say "When we re-index".
+Paste at 1:06. It waits for Enter before each step.
 
-On screen: step 4 says `orphaned`. Step 5 takes a few seconds and ends `fresh`, with the new name.
+```bash
+clear
+# DEMO: a prepared example on click, a public Python library.
+# The lesson is two calls away from the edit. Then its code changes, and it goes stale.
+python scripts/demo.py --pause --short
+```
 
-> If it's renamed instead, the lesson loses its function, but it isn't deleted. When we re-index, the graph recognises
-> the same code under its new name, and the lesson is fresh again.
+- 1:12 **[Enter]**: step 1, the lessons on one file.
+- 1:17 **[Enter]**: step 2, what the agent is told. Look for `2 hops`.
+- 1:25 **[Enter]**: step 3, the code changed. Look for `stale`. Hold until 1:33.
 
-## 1:35–1:45 Close
+## 1:33–1:45 Close
 
-On screen: the README's "How it uses Relate" section.
+Paste at 1:33. Hold until 1:45, then stop.
 
-> Lessons that follow your code, and know when it's changed. The graph is in the repo, so you can try it yourself.
+```bash
+clear
+# Agents' own ratings so far: 62 helped, 332 not applicable, 3 wrong.
+# Not yet shown: that lessons prevent mistakes.
+head -n 4 README.md
+```
 
 ## If it runs long
 
-Cut the last sentence of "The graph" first. Don't cut the two-hop lesson: it shows why this is a graph.
+Cut the Opening. Don't cut the two-hop lesson or the stale step. Stop before 2:00.

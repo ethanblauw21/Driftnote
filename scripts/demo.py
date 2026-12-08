@@ -2,6 +2,7 @@
 
     python scripts/demo.py            # run straight through
     python scripts/demo.py --pause    # wait for Enter before each step (for recording)
+    python scripts/demo.py --short    # stop after step 3, the stale lesson (works with --pause)
 
 Works on throwaway copies of store/demo.rl and of click's source, so it can be run again and again."""
 
@@ -17,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CLICK = ROOT / ".cache" / "repos" / "click"
 PAUSE = "--pause" in sys.argv[1:]
+SHORT = "--short" in sys.argv[1:]
 EDITED = "src/click/termui.py"
 OLD = "return echo(message, file=file, nl=nl, err=err, color=color)"
 
@@ -79,6 +81,8 @@ def demo(tmp: Path) -> None:
     before = compat.read_text(encoding="utf-8")
     rewrite(compat, r"return not isatty\(stream\) and", "return not isatty(stream) or")
     run("relatehack.cli", *at_edit)
+    if SHORT:
+        return
 
     step("4. Undo that, and rename it to must_strip_ansi() instead:")
     compat.write_text(before, encoding="utf-8")
