@@ -105,8 +105,9 @@ then shown before the agent runs one.
 
 ## What has and hasn't been shown
 
-It runs end to end. It has **not** been shown that lessons prevent mistakes. Results, including the unflattering ones:
-`docs/entry/writeup.md`.
+It runs end to end. Agents rated lessons helpful 62 times and not applicable 332 times (measured counts of their own
+ratings). It has **not** been shown that lessons prevent mistakes, or that following the call graph finds helpful ones.
+Results, including the unflattering ones: `docs/entry/writeup.md`.
 
 ## MCP servers
 

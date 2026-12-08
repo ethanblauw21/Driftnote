@@ -51,9 +51,30 @@ index, a full-text index, read-only opens, and `flush()` checkpoints.
 
 ## What we measured
 
-**Real use is small.** In the first run on another project, the hook showed lessons 13 times: 3 helped, 10 did not apply
-and 0 were wrong (measured count; each rating judged by the agent). Most of the 13 were the same two lessons repeating,
-so each is now shown once per session. Source: `docs/decisions.md`, 2026-11-17.
+**Most lessons shown did not apply.** When a lesson is shown, the agent is asked to rate it. These are the ratings as of
+2026-12-08, about 09:00, in three stores on one developer's machine (measured counts; each rating judged by the agent):
+
+| Store | Helped | Not applicable |
+|---|---|---|
+| 1 | 30 | 238 |
+| 2 | 9 | 49 |
+| 3 | 23 | 45 |
+| **Total** | **62** | **332** |
+
+There were also 3 `wrong` reports: 2 in these stores and 1 in a fourth, in another project. Any other ratings in the
+fourth store are not counted here.
+
+- These are feedback reports, not separate showings or prevented mistakes. Many showings got no report at all.
+- Not all 62 are from ordinary work: at least 4 came from three deliberate tests (`docs/decisions.md`, under "Three
+  dogfood tests").
+- Two lessons about Git Bash account for 23 of the 62.
+- Of the helpful ratings that could be matched to a showing, **none came from following function calls.** The two-hop
+  lesson in the demo is a prepared example.
+
+Two examples are in the video. On 2026-12-01, an agent changing this project's hook rated the lesson "The hook must
+never block or fail the agent's tool call" as helpful, noting "reindex_hook now catches every exception, logs it and
+returns '' instead of re-raising". The other is a re-enactment: Git Bash on Windows garbles some `git show <rev>:<path>`
+commands, and the lesson gives the fix.
 
 **The graph did not improve code search.** On 145 queries over three public repos, plain vector search scored 0.596
 MRR@10 and adding graph neighbours lowered it to 0.361 (measured). So search uses vectors alone, and the graph is used
