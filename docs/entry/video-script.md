@@ -93,7 +93,6 @@ Paste at 1:33. Hold until 1:45, then stop.
 ```bash
 clear
 # Agents' own ratings so far: 62 helped, 332 not applicable, 3 wrong.
-# Not yet shown: that lessons prevent mistakes.
 head -n 4 README.md
 ```
 
