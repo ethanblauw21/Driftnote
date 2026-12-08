@@ -604,9 +604,9 @@
 - The pilot trees leaked the advice. `self-mcp-faster-calls` kept "never hold a store open in a server"
   (`docs/dogfooding.md:83`) and "Both are opened per call" (`docs/lessons-design.md:318`). `self-npx-lint-docs`
   kept "call `npx.cmd`" (`docs/dogfooding.md:93`, `docs/lessons-design.md:279`) and the same advice in lesson
-  strings in `tests/test_commands.py` (measured, `git grep` at `d37c762c`). Both `task.toml` files now scrub them.
+  strings in `tests/test_commands.py` (measured, `git grep` at `ff10fbd5`). Both `task.toml` files now scrub them.
   Both tasks stay `dropped`.
-- `tests/test_eval3_leaks.py` rebuilds both scrubbed trees from `d37c762c` with `eval3.export_tree` and
+- `tests/test_eval3_leaks.py` rebuilds both scrubbed trees from `ff10fbd5` with `eval3.export_tree` and
   `eval3.scrub`, checks every key phrase hits the raw tree, and fails if one is left in the scrubbed tree. It runs
   no model. The path-normalisation examples and `shutil.which("npx")` in `scripts/inspector.py` stay on purpose;
   the test names them, and the write-up lists them as remaining leaks.

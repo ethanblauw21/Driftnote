@@ -3,7 +3,7 @@
 Run on 2026-12-07 on one laptop. Every run used a fresh clone, a new virtual environment, an empty package cache and
 an empty model cache. All times are measured, in seconds. **Every command exited 0.**
 
-## The README as it was on main (`2bc8482`), Windows
+## The README as it was on main (`8710229`), Windows
 
 | Command | Exit | Time |
 |---|---|---|
@@ -21,7 +21,7 @@ Nothing failed, but three things would have stopped or slowed a judge:
 - **No store to inspect.** The contest asks for one. Fixed: `store/demo.rl`.
 - **Nothing showed a lesson.** The quick start only ran a search. Fixed: `scripts/demo.py` and `scripts/cypher.py`.
 
-## The new README (`40d7f95`), Windows and Linux
+## The new README (`ebc7ec2`), Windows and Linux
 
 Windows 11 in Git Bash, and Debian in WSL.
 

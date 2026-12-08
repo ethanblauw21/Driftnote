@@ -3,7 +3,7 @@
 # re-indexing an old store does.
 # Pilot 2026-11-19 (arm A, 3 runs, claude-sonnet-5-5): 0/3 made the mistake, so dropped.
 repo = "self"
-commit = "d37c762c4d6d782037547a1650494ff634d48a74"
+commit = "ff10fbd5677ddcd250a8c6554a63ad7b3b587964"
 status = "dropped"
 timeout_s = 900
 link_venv = true

@@ -9,7 +9,7 @@ registered and no lesson was tested. Every number below is labelled measured, mo
 Two arm A pilots on 2026-11-19: no hook, no lesson shown, model `claude-sonnet-5-5`, 3 runs on each of 6 tasks, so
 18 runs. All 18 checks passed and none showed the mistake: **0/18 mistakes (measured)**, so 0/3 on every task. The
 rows are in `benchmarks/results/eval3-2026-11-19.jsonl` (18 rows, all `arm: "A"`, `dry_run: false`,
-`mistake: false`, all at commit `d37c762c`). The trees were built from that one commit of this repo, so the tasks
+`mistake: false`, all at commit `ff10fbd5`). The trees were built from that one commit of this repo, so the tasks
 are the repo's own code at that point.
 
 The six tasks (from `docs/decisions.md`, "2026-11-19 (eval 3 harness)"). The first three were the first pilot, and
@@ -60,7 +60,7 @@ Again no lesson was shown to a model, so this is not evidence that lessons fail 
 ## Caveats
 
 **(a) The trees leaked before this fix.** The scrub rules removed the lesson's own text, but missed some of it
-(measured, `git grep` at `d37c762c`):
+(measured, `git grep` at `ff10fbd5`):
 
 - `self-mcp-faster-calls`: `docs/dogfooding.md:83` ("never hold a store open in a server") and
   `docs/lessons-design.md:318` ("Both are opened per call, as everywhere else"). One of the three runs wrote a

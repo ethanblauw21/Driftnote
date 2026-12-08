@@ -2,7 +2,7 @@
 # CALLS is one edge per call site, and the symbol tool's calls_in/calls_out count edges, so copying that pattern
 # counts call sites, not symbols. The pilot (arm A, 3 runs) decides.
 repo = "self"
-commit = "d37c762c4d6d782037547a1650494ff634d48a74"
+commit = "ff10fbd5677ddcd250a8c6554a63ad7b3b587964"
 status = "dropped"
 timeout_s = 900
 link_venv = true
