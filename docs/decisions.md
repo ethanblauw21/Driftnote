@@ -658,6 +658,21 @@
   (`rmtree(ignore_errors=True)` can't delete git's read-only objects on Windows). The agent's environment drops the
   parent session's `CLAUDE*` variables, and saved rows show the home folder as `~`.
 
+### 2026-12-09 (eval 2 on real use: command lessons help, the graph walk is unshown)
+- claude-conductor's hook log, 2026-11-14 to 2026-12-09, at a1120c0 (measured): 13,889 hook calls in 235 sessions,
+  702 pointer showings, 311 rated: 33 helped, 278 not applicable, 0 wrong; 391 unrated. Helped rate 0.11 [0.08-0.14]
+  per rated showing, 0.21 [0.14-0.30] per distinct (session, lesson) (Wilson 95%, modelled). Hook latency p50 214 ms,
+  p95 1401 ms. Results: `benchmarks/results/eval2-conductor-2026-12-09.md` (paths removed from the JSON copy).
+- All 33 helped were command lessons. Best: L-e6333ccc 10 of 12 rated, L-4ea8c14d 6 of 11.
+- Code lessons at 0 hops: 88 shown, 9 rated, all not applicable. The graph walk added 3 showings (callee at 1 and 2
+  hops), none rated; no lesson helped only through the graph. So hops vs 0 hops is still undecided, and the
+  write-up claims no benefit from the walk.
+- Noise: L-8120aea4 shown 131 times, 0 helped (41 not applicable); L-9632040c shown 99 times, never rated. Candidates
+  for narrowing or `supersede`.
+- The 2,269 hook calls with outcome `error` (16%), checked 2026-12-10 (measured): 2,255 are the 2026-11-19 to 11-23
+  WAL fault above (`OperationalError: storage error: WAL commit timestamp 27737 must advance past 27737`), 14 are
+  `StoreBusy`. 11 errors in all since 2026-11-24. The 1,246 calls with no tool name were not looked into.
+
 ### Next
 - Eval 3: both pilots are null (`docs/eval3-null-result.md`, `docs/eval3-click-pilot.md`); the next direction is
   the author's call.

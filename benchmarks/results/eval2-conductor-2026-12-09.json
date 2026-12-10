@@ -1,0 +1,501 @@
+{
+ "stamp": {
+  "git_sha": "a1120c0",
+  "extractor_version": "7",
+  "relate_db": "1.0.1",
+  "embed_model": null,
+  "embed_dim": null,
+  "query_prefix": null,
+  "rrf_k": 60,
+  "k": 10,
+  "at": "2026-12-09T10:40:11"
+ },
+ "window_s": 7200,
+ "calls": {
+  "total": 13889,
+  "with_pointers": 539,
+  "sessions": 235,
+  "by_tool": {
+   "Bash": 9113,
+   "Edit": 1368,
+   "Write": 231,
+   "Read": 1656,
+   "PowerShell": 275,
+   "?": 1246
+  },
+  "outcome": {
+   "ok": 9912,
+   "outside_root": 589,
+   "busy": 184,
+   "error": 2269,
+   "indexed": 41,
+   "unchanged": 894
+  },
+  "needle_missing": 16,
+  "repeats_held_back": 1277,
+  "ms_p50": 214.3,
+  "ms_p95": 1401.3
+ },
+ "pointers": {
+  "shown": 702,
+  "helped": 33,
+  "not_applicable": 278,
+  "wrong": 0,
+  "unreported": 391,
+  "reported": 311,
+  "helped_rate": 0.106,
+  "helped_ci95": [
+   0.077,
+   0.145
+  ]
+ },
+ "distinct": {
+  "shown": 243,
+  "helped": 21,
+  "not_applicable": 80,
+  "wrong": 0,
+  "unreported": 142,
+  "reported": 101,
+  "helped_rate": 0.208,
+  "helped_ci95": [
+   0.14,
+   0.297
+  ]
+ },
+ "by_hops": {
+  "callee (1)": {
+   "shown": 2,
+   "helped": 0,
+   "not_applicable": 0,
+   "wrong": 0,
+   "unreported": 2,
+   "reported": 0,
+   "helped_rate": null,
+   "helped_ci95": null
+  },
+  "callee (2)": {
+   "shown": 1,
+   "helped": 0,
+   "not_applicable": 0,
+   "wrong": 0,
+   "unreported": 1,
+   "reported": 0,
+   "helped_rate": null,
+   "helped_ci95": null
+  },
+  "command": {
+   "shown": 611,
+   "helped": 33,
+   "not_applicable": 269,
+   "wrong": 0,
+   "unreported": 309,
+   "reported": 302,
+   "helped_rate": 0.109,
+   "helped_ci95": [
+    0.079,
+    0.149
+   ]
+  },
+  "here (0)": {
+   "shown": 88,
+   "helped": 0,
+   "not_applicable": 9,
+   "wrong": 0,
+   "unreported": 79,
+   "reported": 9,
+   "helped_rate": 0.0,
+   "helped_ci95": [
+    0.0,
+    0.299
+   ]
+  }
+ },
+ "by_status": {
+  "fresh": {
+   "shown": 622,
+   "helped": 33,
+   "not_applicable": 270,
+   "wrong": 0,
+   "unreported": 319,
+   "reported": 303,
+   "helped_rate": 0.109,
+   "helped_ci95": [
+    0.079,
+    0.149
+   ]
+  },
+  "stale": {
+   "shown": 80,
+   "helped": 0,
+   "not_applicable": 8,
+   "wrong": 0,
+   "unreported": 72,
+   "reported": 8,
+   "helped_rate": 0.0,
+   "helped_ci95": [
+    0.0,
+    0.324
+   ]
+  }
+ },
+ "by_tool": {
+  "Bash": {
+   "shown": 606,
+   "helped": 33,
+   "not_applicable": 265,
+   "wrong": 0,
+   "unreported": 308,
+   "reported": 298,
+   "helped_rate": 0.111,
+   "helped_ci95": [
+    0.08,
+    0.151
+   ]
+  },
+  "Edit": {
+   "shown": 11,
+   "helped": 0,
+   "not_applicable": 2,
+   "wrong": 0,
+   "unreported": 9,
+   "reported": 2,
+   "helped_rate": 0.0,
+   "helped_ci95": [
+    0.0,
+    0.658
+   ]
+  },
+  "PowerShell": {
+   "shown": 5,
+   "helped": 0,
+   "not_applicable": 4,
+   "wrong": 0,
+   "unreported": 1,
+   "reported": 4,
+   "helped_rate": 0.0,
+   "helped_ci95": [
+    0.0,
+    0.49
+   ]
+  },
+  "Read": {
+   "shown": 80,
+   "helped": 0,
+   "not_applicable": 7,
+   "wrong": 0,
+   "unreported": 73,
+   "reported": 7,
+   "helped_rate": 0.0,
+   "helped_ci95": [
+    0.0,
+    0.354
+   ]
+  }
+ },
+ "by_lesson": {
+  "L-6109367e": {
+   "shown": 147,
+   "helped": 8,
+   "not_applicable": 75,
+   "wrong": 0,
+   "unreported": 64,
+   "reported": 83,
+   "helped_rate": 0.096,
+   "helped_ci95": [
+    0.05,
+    0.179
+   ]
+  },
+  "L-8120aea4": {
+   "shown": 131,
+   "helped": 0,
+   "not_applicable": 41,
+   "wrong": 0,
+   "unreported": 90,
+   "reported": 41,
+   "helped_rate": 0.0,
+   "helped_ci95": [
+    0.0,
+    0.086
+   ]
+  },
+  "L-9632040c": {
+   "shown": 99,
+   "helped": 0,
+   "not_applicable": 0,
+   "wrong": 0,
+   "unreported": 99,
+   "reported": 0,
+   "helped_rate": null,
+   "helped_ci95": null
+  },
+  "L-639d3063": {
+   "shown": 63,
+   "helped": 1,
+   "not_applicable": 41,
+   "wrong": 0,
+   "unreported": 21,
+   "reported": 42,
+   "helped_rate": 0.024,
+   "helped_ci95": [
+    0.004,
+    0.123
+   ]
+  },
+  "L-f8eb155d": {
+   "shown": 59,
+   "helped": 1,
+   "not_applicable": 38,
+   "wrong": 0,
+   "unreported": 20,
+   "reported": 39,
+   "helped_rate": 0.026,
+   "helped_ci95": [
+    0.005,
+    0.132
+   ]
+  },
+  "L-8032de67": {
+   "shown": 40,
+   "helped": 2,
+   "not_applicable": 24,
+   "wrong": 0,
+   "unreported": 14,
+   "reported": 26,
+   "helped_rate": 0.077,
+   "helped_ci95": [
+    0.021,
+    0.241
+   ]
+  },
+  "L-3581cee0": {
+   "shown": 22,
+   "helped": 0,
+   "not_applicable": 0,
+   "wrong": 0,
+   "unreported": 22,
+   "reported": 0,
+   "helped_rate": null,
+   "helped_ci95": null
+  },
+  "L-57094abb": {
+   "shown": 21,
+   "helped": 0,
+   "not_applicable": 14,
+   "wrong": 0,
+   "unreported": 7,
+   "reported": 14,
+   "helped_rate": 0.0,
+   "helped_ci95": [
+    0.0,
+    0.215
+   ]
+  },
+  "L-8e969985": {
+   "shown": 21,
+   "helped": 3,
+   "not_applicable": 8,
+   "wrong": 0,
+   "unreported": 10,
+   "reported": 11,
+   "helped_rate": 0.273,
+   "helped_ci95": [
+    0.097,
+    0.566
+   ]
+  },
+  "L-4ea8c14d": {
+   "shown": 20,
+   "helped": 6,
+   "not_applicable": 5,
+   "wrong": 0,
+   "unreported": 9,
+   "reported": 11,
+   "helped_rate": 0.545,
+   "helped_ci95": [
+    0.28,
+    0.787
+   ]
+  },
+  "L-15c4c2d8": {
+   "shown": 19,
+   "helped": 0,
+   "not_applicable": 9,
+   "wrong": 0,
+   "unreported": 10,
+   "reported": 9,
+   "helped_rate": 0.0,
+   "helped_ci95": [
+    0.0,
+    0.299
+   ]
+  },
+  "L-677da410": {
+   "shown": 15,
+   "helped": 1,
+   "not_applicable": 13,
+   "wrong": 0,
+   "unreported": 1,
+   "reported": 14,
+   "helped_rate": 0.071,
+   "helped_ci95": [
+    0.013,
+    0.315
+   ]
+  },
+  "L-e6333ccc": {
+   "shown": 13,
+   "helped": 10,
+   "not_applicable": 2,
+   "wrong": 0,
+   "unreported": 1,
+   "reported": 12,
+   "helped_rate": 0.833,
+   "helped_ci95": [
+    0.552,
+    0.953
+   ]
+  },
+  "L-7141f19e": {
+   "shown": 6,
+   "helped": 1,
+   "not_applicable": 4,
+   "wrong": 0,
+   "unreported": 1,
+   "reported": 5,
+   "helped_rate": 0.2,
+   "helped_ci95": [
+    0.036,
+    0.624
+   ]
+  },
+  "L-0fd38129": {
+   "shown": 5,
+   "helped": 0,
+   "not_applicable": 0,
+   "wrong": 0,
+   "unreported": 5,
+   "reported": 0,
+   "helped_rate": null,
+   "helped_ci95": null
+  },
+  "L-2fd465c1": {
+   "shown": 5,
+   "helped": 0,
+   "not_applicable": 0,
+   "wrong": 0,
+   "unreported": 5,
+   "reported": 0,
+   "helped_rate": null,
+   "helped_ci95": null
+  },
+  "L-a291113a": {
+   "shown": 5,
+   "helped": 0,
+   "not_applicable": 2,
+   "wrong": 0,
+   "unreported": 3,
+   "reported": 2,
+   "helped_rate": 0.0,
+   "helped_ci95": [
+    0.0,
+    0.658
+   ]
+  },
+  "L-93e698a8": {
+   "shown": 4,
+   "helped": 0,
+   "not_applicable": 2,
+   "wrong": 0,
+   "unreported": 2,
+   "reported": 2,
+   "helped_rate": 0.0,
+   "helped_ci95": [
+    0.0,
+    0.658
+   ]
+  },
+  "L-bdb86780": {
+   "shown": 4,
+   "helped": 0,
+   "not_applicable": 0,
+   "wrong": 0,
+   "unreported": 4,
+   "reported": 0,
+   "helped_rate": null,
+   "helped_ci95": null
+  },
+  "L-6a6f8ea1": {
+   "shown": 3,
+   "helped": 0,
+   "not_applicable": 0,
+   "wrong": 0,
+   "unreported": 3,
+   "reported": 0,
+   "helped_rate": null,
+   "helped_ci95": null
+  }
+ },
+ "baseline_0hop": {
+  "shown": 88,
+  "helped": 0,
+  "not_applicable": 9,
+  "wrong": 0,
+  "unreported": 79,
+  "reported": 9,
+  "helped_rate": 0.0,
+  "helped_ci95": [
+   0.0,
+   0.299
+  ]
+ },
+ "commands": {
+  "shown": 611,
+  "helped": 33,
+  "not_applicable": 269,
+  "wrong": 0,
+  "unreported": 309,
+  "reported": 302,
+  "helped_rate": 0.109,
+  "helped_ci95": [
+   0.079,
+   0.149
+  ]
+ },
+ "graph_added": {
+  "shown": 3,
+  "helped": 0,
+  "not_applicable": 0,
+  "wrong": 0,
+  "unreported": 3,
+  "reported": 0,
+  "helped_rate": null,
+  "helped_ci95": null,
+  "lessons_helped_only_via_graph": []
+ },
+ "unmatched_reports": [
+  {
+   "lesson": "L-8032de67",
+   "outcome": "helped"
+  },
+  {
+   "lesson": "L-8120aea4",
+   "outcome": "helped"
+  },
+  {
+   "lesson": "L-8120aea4",
+   "outcome": "not_applicable"
+  },
+  {
+   "lesson": "L-e6333ccc",
+   "outcome": "helped"
+  }
+ ],
+ "source": {
+  "project": "claude-conductor (the author's private orchestration project; not publicly checkable)",
+  "since": "2026-11-14",
+  "until": "2026-12-09",
+  "command": "relatehack eval-lessons --since 2026-11-14",
+  "redacted": "file paths removed from unmatched_reports; counts and lesson ids unchanged"
+ }
+}

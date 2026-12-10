@@ -72,6 +72,8 @@ to real symbols. Publish the expected and actual status for each, before and aft
 script around what already exists (`scripts/eval1_public.py`), and it is the claim vectors cannot make.
 
 ### Claim 3: the graph earns its place (eval 2)
+Status (2026-12-09): not shown. Real use on claude-conductor, 2026-11-14 to 12-09: the graph walk added 3 showings, none
+rated; all 33 helped were command lessons (measured). The gold set was not built. `benchmarks/results/eval2-conductor-2026-12-09.md`.
 
 Two parts.
 - The constructed gold set from `docs/lessons-design.md`: about 40 lessons across click, p-queue and zustand,

@@ -105,8 +105,10 @@ then shown before the agent runs one.
 
 ## What has and hasn't been shown
 
-It runs end to end. Agents rated lessons helpful 62 times and not applicable 332 times (measured counts of their own
-ratings). It has **not** been shown that lessons prevent mistakes, or that following the call graph finds helpful ones.
+It runs end to end. In four weeks of the author's own use (2026-11-14 to 2026-12-09, 235 sessions, one private
+project), lessons on commands helped 33 times and none was rated wrong; lessons on code, including those found by
+following calls, did not help (measured). Across every store on the machine, 3 ratings were `wrong`. It has **not**
+been shown that lessons prevent mistakes, or that following the call graph finds helpful ones.
 Results, including the unflattering ones: `docs/entry/writeup.md`.
 
 ## MCP servers
