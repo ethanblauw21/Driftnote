@@ -51,3 +51,15 @@ commands were not rerun from a clean clone.
   demo calls the hook directly.
 - **A GPU.** The install includes only the CPU build of ONNX Runtime, so embedding ran on the CPU.
 - **A second machine.** Both runs were on the same laptop, with uv and git already installed on Windows.
+
+## Re-run, 2026-12-10, on 7e8e29d (after the rename and history clean-up)
+
+A fresh clone of `entry/final` in a new temp folder, a new `.venv`, and empty model caches (`HF_HOME` and
+`FASTEMBED_CACHE_PATH` pointed into the temp folder), on Windows in Git Bash. Every README command in "Setup and run"
+exited 0 (measured): `uv venv`, `uv pip install -e ".[dev]"`, `relatehack fetch click`, `python scripts/demo.py` (all
+five steps, ending with the rename re-attached and the lesson `fresh` again), both `scripts/cypher.py` calls,
+`relatehack search` (downloaded the model, then `get_best_encoding` ranked first), `relatehack index --pinned click`
+(invariants ok), and `relatehack setup-claude` in a second clone standing in for a judge's repo (printed both
+`claude mcp add` commands; they were not run). `pytest -q`: 249 passed in 112 s (measured). `store/demo.rl` had the same
+SHA-256 (399a25b1...) before and after, and the clone had no uncommitted changes at the end. Per-step times were not
+recorded this time; see the tables above for the 2026-12-07 times.
